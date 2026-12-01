@@ -61,7 +61,8 @@ cp dist/$WIN.zip "site/dl/$WIN-$V.zip"
 cp dist/$LIN.tar.xz "site/dl/$LIN-$V.tar.xz"
 cp dist/$WIN.zip dist/$LIN.tar.xz dist/README.txt site/dl/
 (cd site/dl && sha256sum "$WIN-$V.zip" "$LIN-$V.tar.xz" > "SHA256SUMS-$V" && sha256sum $WIN.zip $LIN.tar.xz README.txt > SHA256SUMS)
-{ cat site/dl/VERSIONS 2>/dev/null; printf '%s\n' "$WIN-$V.zip" "$LIN-$V.tar.xz" "SHA256SUMS-$V"; } | awk '!s[$0]++' > site/dl/VERSIONS.new
+touch site/dl/VERSIONS
+{ cat site/dl/VERSIONS; printf '%s\n' "$WIN-$V.zip" "$LIN-$V.tar.xz" "SHA256SUMS-$V"; } | awk '!s[$0]++' > site/dl/VERSIONS.new
 mv site/dl/VERSIONS.new site/dl/VERSIONS
 python3 -I - "$V" "$DATE" "$NOTES" "$SITE_URL" "$REPO" site <<'PY'
 import hashlib, html, json, os, sys
@@ -94,15 +95,17 @@ printf '/latest.json\n  Cache-Control: no-cache\n/dl/casio-unlocked-windows.zip\
 got=$("$B" latest site/latest.json) || die "the Linux build refuses site/latest.json"
 echo "$got" | grep -q " $V $SITE_URL/dl/$LIN-$V.tar.xz $(sha256sum "site/dl/$LIN-$V.tar.xz" | cut -c1-64) " || die "latest.json reads as: $got"
 if command -v wine >/dev/null; then
-    gw=$(WINEPREFIX=~/.cache/cu-wine WINEDEBUG=-all wine target/x86_64-pc-windows-gnu/release/casio-unlocked.exe latest site/latest.json 2>/dev/null | tr -d '\r')
+    gw=$(WINEPREFIX=~/.cache/cu-wine WINEDEBUG=-all wine target/x86_64-pc-windows-gnu/release/casio-unlocked.exe latest site/latest.json 2>/dev/null | tr -d '\r' || true)
     echo "$gw" | grep -q "^windows-x86_64 $V $SITE_URL/dl/$WIN-$V.zip " || die "the exe reads latest.json as: $gw"
 fi
 say "deploying site/ to Pages ($(find site -type f | wc -l) files)"
-wrangler pages deploy site --project-name "$PROJECT" --branch main --commit-dirty=true --commit-message "Casio Unlocked $V" 2>&1 | grep -vE '^\s*$' | tail -5
+out=$(wrangler pages deploy site --project-name "$PROJECT" --branch main --commit-dirty=true --commit-message "Casio Unlocked $V" 2>&1) \
+    || { echo "$out" | tail -20 >&2; die "wrangler pages deploy failed"; }
+echo "$out" | grep -E 'Success|Deployment complete|pages\.dev' | tail -3
 for f in "$WIN-$V.zip" "$LIN-$V.tar.xz" $WIN.zip $LIN.tar.xz README.txt; do
     want=$(sha256sum "site/dl/$f" | cut -c1-64)
     for try in 1 2 3 4 5 6; do
-        have=$(curl -fsSL --max-time 120 "$SITE_URL/dl/$f" | sha256sum | cut -c1-64)
+        have=$(curl -fsSL --max-time 120 "$SITE_URL/dl/$f" | sha256sum | cut -c1-64 || true)
         [ "$have" = "$want" ] && break
         sleep 10
     done
