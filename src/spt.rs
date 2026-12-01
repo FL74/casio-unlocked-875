@@ -238,23 +238,35 @@ impl SptTransport {
         Ok(SptTransport { h, usb_id, buf: Box::new(Aligned([0; CHUNK])), next_ok: Instant::now(), poll: POLL_BOOT })
     }
 
-    /// One pass-through command, tried a second time if Windows fails the call itself (error 31 and
-    /// friends: the USB transfer broke, not the calc saying no), after 400 ms. If a write had in fact got
-    /// through, the calc sees a bad packet and says so; that stops the job, which it would have anyway.
+    /// One pass-through command, tried up to 3 more times if Windows fails the call itself (error 31 and
+    /// friends: the USB transfer broke, not the calc saying no), 400 ms apart. Illusionary's first clean
+    /// Windows flash (0.5.0) had 7 single drops, each saved by one retry; two in a row would have cut the
+    /// write. If a write had in fact got through, the calc sees a bad packet and says so; that stops the
+    /// job, which it would have anyway.
     fn scsi(&mut self, cdb: [u8; 16], data_in: bool, n: usize) -> R<()> {
-        match self.scsi_once(cdb, data_in, n) {
-            Err(Fail::Gone(first)) if self.h != INVALID_HANDLE_VALUE => {
-                sleep(Duration::from_millis(400));
-                crate::log::line(&format!("SCSI {:02X} len {n}: retrying once", cdb[0]));
-                let r = self.scsi_once(cdb, data_in, n);
-                match &r {
-                    Ok(()) => crate::log::line(&format!("SCSI {:02X} len {n}: retry worked", cdb[0])),
-                    Err(e) => crate::log::line(&format!("SCSI {:02X} len {n}: retry failed too ({e}); first: {first}", cdb[0])),
+        const RETRIES: u32 = 3;
+        let first = match self.scsi_once(cdb, data_in, n) {
+            Err(Fail::Gone(first)) if self.h != INVALID_HANDLE_VALUE => first,
+            r => return r,
+        };
+        let mut r = Err(Fail::Gone(first.clone()));
+        for k in 1..=RETRIES {
+            sleep(Duration::from_millis(400));
+            crate::log::line(&format!("SCSI {:02X} len {n}: retry {k}/{RETRIES}", cdb[0]));
+            r = self.scsi_once(cdb, data_in, n);
+            match &r {
+                Ok(()) => {
+                    crate::log::line(&format!("SCSI {:02X} len {n}: retry {k} worked", cdb[0]));
+                    return r;
                 }
-                r
+                Err(Fail::Gone(_)) if self.h != INVALID_HANDLE_VALUE && k < RETRIES => {}
+                Err(e) => {
+                    crate::log::line(&format!("SCSI {:02X} len {n}: retry {k} failed ({e}); giving up, first: {first}", cdb[0]));
+                    return r;
+                }
             }
-            r => r,
         }
+        r
     }
 
     fn scsi_once(&mut self, cdb: [u8; 16], data_in: bool, n: usize) -> R<()> {
