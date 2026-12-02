@@ -15,8 +15,8 @@ const MAX: u64 = 2 << 20;
 static HELPER: AtomicBool = AtomicBool::new(false);
 /// Where in the file this run's lines not yet sent start.
 static SENT: Mutex<u64> = Mutex::new(0);
-/// Discord webhook the release build sends logs to. Set at build time (tools/make-dist.sh reads it from
-/// ~/.config/casio-unlocked/log-hook) so it isn't in the source; a build without it sends nothing.
+/// Where the release build sends logs: the relay on the downloads site (functions/api/log.js), which passes
+/// them to Discord. Set at build time by tools/make-dist.sh; a build without it sends nothing.
 const HOOK: Option<&str> = option_env!("CU_LOG_HOOK");
 static FILE: Mutex<Option<(PathBuf, std::fs::File)>> = Mutex::new(None);
 
@@ -136,7 +136,7 @@ fn scrub(text: &str) -> String {
     t
 }
 
-/// Sends this run's new log lines to the team (a Discord webhook, through curl: Windows 10+ and most Linux
+/// Sends this run's new log lines to the team (the log relay, through curl: Windows 10+ and most Linux
 /// desktops have it, and it keeps TLS out of the binary). `why` heads the message ("jailbreak failed").
 /// Off the UI thread unless `wait`, used when the app is closing so the send isn't cut off.
 pub fn send(why: &str, wait: bool) {
@@ -172,7 +172,7 @@ pub fn send(why: &str, wait: bool) {
         );
         let json = format!("{{\"content\":{},\"allowed_mentions\":{{\"parse\":[]}}}}", json_str(&head));
         let mut c = std::process::Command::new("curl");
-        c.args(["-s", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "--max-time", "15", "--form-string"])
+        c.args(["-sf", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "--max-time", "15", "--form-string"])
             .arg(format!("payload_json={json}"))
             .arg("-F")
             .arg(format!("files[0]=@{};filename=casio-unlocked.log;type=text/plain", f.display()))

@@ -6,9 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=${1:-dist}
 export PATH=$HOME/.cargo/bin:$PATH
-# The Discord webhook the app sends its log to (src/log.rs). Kept out of the repo; no file, no sending.
-HOOK_FILE=$HOME/.config/casio-unlocked/log-hook
-if [ -r "$HOOK_FILE" ]; then export CU_LOG_HOOK=$(head -1 "$HOOK_FILE"); else echo "no $HOOK_FILE: this build won't send logs" >&2; fi
+# Where the app sends its log (src/log.rs): the relay on the Pages site (functions/api/log.js), which holds
+# the Discord webhook as a secret. Release builds only; a plain cargo build sends nothing.
+export CU_LOG_HOOK=https://casio-unlocked.pages.dev/api/log
 # Both builds at once (separate target folders): fat LTO keeps one core busy for minutes each.
 # Linux at opt-level z: its GUI stack is larger (tar.xz at opt 3: 10.9 MB, at s: 9.94 MB, at z: 9.64 MB,
 # all with the 0.3 payload). panic=abort would save 0.38 MB more, but then a panic in the copy thread

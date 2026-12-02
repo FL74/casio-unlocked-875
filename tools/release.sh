@@ -76,18 +76,13 @@ latest = {"version": v, "date": date, "notes": notes, "source": f"https://github
 open(os.path.join(site, 'latest.json'), 'w').write(json.dumps(latest, indent=2) + "\n")
 w, l = plat["windows-x86_64"], plat["linux-x86_64"]
 mb = lambda e: f"{e['size'] / 1e6:.1f} MB"
-page = f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Casio Unlocked {v}</title>
-<style>body{{background:#000;color:#fff;font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px}}
-a{{color:#ff1a08}}code{{font-size:12px;color:#9a9a9a;word-break:break-all}}h1{{font-size:26px}}</style>
-<h1>Casio Unlocked {v}</h1>
-<p>The fx-CG100 / Graph Math+ jailbreak installer. Experimental. {html.escape(date)}.</p>
-<p><a href="dl/casio-unlocked-windows.zip">Windows 10/11 (zip, {mb(w)})</a><br><code>SHA-256 {w['sha256']}</code></p>
-<p><a href="dl/casio-unlocked-linux-x86_64.tar.xz">Linux x86_64 (tar.xz, {mb(l)})</a><br><code>SHA-256 {l['sha256']}</code></p>
-<p><a href="dl/README.txt">README</a> &middot; <a href="dl/SHA256SUMS">SHA256SUMS</a> &middot;
-<a href="https://github.com/{repo}">Source (LGPL-3.0-or-later)</a></p>
-<p>The app offers newer versions itself when it starts.</p>
-"""
+import shutil, string
+src = os.path.join(os.path.dirname(site) or '.', 'tools', 'site-src')
+for f in os.listdir(src):
+    if not f.endswith('.in'):
+        shutil.copy(os.path.join(src, f), os.path.join(site, f))
+page = string.Template(open(os.path.join(src, 'index.html.in')).read()).substitute(
+    v=html.escape(v), date=html.escape(date), repo=repo, win_mb=mb(w), lin_mb=mb(l), win_sha=w['sha256'], lin_sha=l['sha256'])
 open(os.path.join(site, 'index.html'), 'w').write(page)
 PY
 printf '/latest.json\n  Cache-Control: no-cache\n/dl/casio-unlocked-windows.zip\n  Cache-Control: no-cache\n/dl/casio-unlocked-linux-x86_64.tar.xz\n  Cache-Control: no-cache\n/dl/SHA256SUMS\n  Cache-Control: no-cache\n' > site/_headers
