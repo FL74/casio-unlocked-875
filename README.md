@@ -1,5 +1,10 @@
 # Casio Unlocked installer
 
+[![Discord](https://img.shields.io/badge/Discord-Join%20Casio%20Unlocked-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RHapgDBtj7)
+[![Download](https://img.shields.io/badge/Download-casio--unlocked.pages.dev-ff1a08?style=for-the-badge)](https://casio-unlocked.pages.dev/)
+
+**Help, bug reports and new apps: [join the Discord](https://discord.gg/RHapgDBtj7).**
+
 The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+ (model 876 on any OS, model 875 on
 02.00.0202 or 02.00.2202): it writes the OS with the add-in menu hook, copies the menu and apps over USB,
 puts CASIO's own OS back for exams, and updates CG100+. One Rust binary per platform (Windows 10/11 x64 and
@@ -72,3 +77,5 @@ Public License v3 it builds on). The payload files are not covered by it.
 
 Not affiliated with CASIO. Jailbreaking can leave a calculator needing a reflash; use at your own risk, and
 put the stock OS back before exams.
+
+Questions or a failed flash? Ask in the [Discord](https://discord.gg/RHapgDBtj7) and post your `casio-unlocked.log`.
