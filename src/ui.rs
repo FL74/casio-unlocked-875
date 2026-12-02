@@ -1417,7 +1417,16 @@ impl Installer {
                                 )
                                 .child(div().w(px(56.)).flex_none().text_right().text_size(px(13.)).text_color(rgb(GREY)).child(size)),
                         )
-                        .child(div().text_size(px(12.)).line_height(px(15.)).text_color(rgb(GREY)).child(a.credit)),
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .text_size(px(12.))
+                                .line_height(px(15.))
+                                .text_color(rgb(GREY))
+                                .child(a.credit)
+                                .when(!a.page.is_empty(), |d| d.child(page_link(SharedString::from(format!("{}-page", a.key)), "Planète Casio page", a.page))),
+                        ),
                 )
         });
 
@@ -1462,7 +1471,36 @@ impl Installer {
                 ))
             })
             .child(div().text_size(px(12.)).text_color(rgb(GREY)).child("Beta: built for the CG100, not yet played on one."))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .text_color(rgb(GREY))
+                    .child("Built on MPM by Planète Casio, and gint and the fxSDK by Lephenixnoir.")
+                    .child(page_link("pc-mpm", "MPM", "https://git.planet-casio.com/PlaneteCasio/mpm"))
+                    .child(page_link("pc-gint", "gint", "https://git.planet-casio.com/Lephenixnoir/gint"))
+                    .child(page_link("pc-fxsdk", "fxSDK", "https://git.planet-casio.com/Lephenixnoir/fxsdk")),
+            )
     }
+}
+
+/// A small underlined link that opens `url` in the browser and doesn't tick the row under it.
+fn page_link(id: impl Into<SharedString>, text: &'static str, url: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id.into())
+        .flex_none()
+        .cursor_pointer()
+        .text_color(white())
+        .underline()
+        .child(text)
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            log::line(&format!("open {url}"));
+            cx.open_url(url);
+        })
 }
 
 impl Render for Installer {

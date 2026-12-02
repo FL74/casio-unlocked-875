@@ -3,7 +3,8 @@
 [![Discord](https://img.shields.io/badge/Discord-Join%20Casio%20Unlocked-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RHapgDBtj7)
 [![Download](https://img.shields.io/badge/Download-casio--unlocked.pages.dev-ff1a08?style=for-the-badge)](https://casio-unlocked.pages.dev/)
 
-**Help, bug reports and new apps: [join the Discord](https://discord.gg/RHapgDBtj7).**
+**Help, bug reports and new apps: [join the Discord](https://discord.gg/RHapgDBtj7)** or the
+[Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
 
 The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+ (model 876 on any OS, model 875 on
 02.00.0202 or 02.00.2202): it writes the OS with the add-in menu hook, copies the menu and apps over USB,
@@ -69,6 +70,21 @@ At run time, `CU_NO_UPDATE=1` turns off the update check.
 - `src/update.rs`: the app's own update (`latest.json`, SHA-256 check, swap, restart).
 - `src/ui.rs`: the window. `src/log.rs`: `casio-unlocked.log`.
 - `tools/`: `make-dist.sh`, `pack-payload.sh`, `mkpatch.py` (the stock-OS patch), `release.sh`.
+
+## Credits
+
+This would not exist without [Planète Casio](https://www.planet-casio.com/Fr/).
+
+- [MPM](https://git.planet-casio.com/PlaneteCasio/mpm), the add-in menu everything here rests on.
+- [gint](https://git.planet-casio.com/Lephenixnoir/gint) and the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk) by Lephenixnoir.
+- [CGDoom](https://www.planet-casio.com/Fr/forums/topic16905-1-cgdoom-10-doom-finalement-porte-sur-graph-90e.html) by MPoupe and Lephenixnoir, from id Software's DOOM.
+- [Duet](https://www.planet-casio.com/Fr/programmes/programme4173-1-duet-yatis-lephe-jeux-add-ins.html) by Yatis and Lephenixnoir.
+- [Maverick Bird](https://www.planet-casio.com/Fr/programmes/programme4268-1-maverick-bird-lephenixnoir-jeux-add-ins.html) by Lephenixnoir, after Terry Cavanagh.
+- [Momento](https://www.planet-casio.com/Fr/programmes/programme4154-1-momento-kikoodx-jeux-actionsport.html), [Dumb Clicker Goto Edition](https://www.planet-casio.com/Fr/programmes/programme4137-1-dumb-clicker-goto-edition-kikoodx-jeux-add-ins.html) and [ProtoMine](https://www.planet-casio.com/Fr/programmes/programme4157-1-protomine-kikoodx-jeux-add-ins.html) by KikooDX.
+- Bad Apple!! by ZUN and Alstroemeria Records, video by Anira.
+
+The CG100 ports, CG100+ and the Bad Apple player are by Casio Unlocked. The originals and their authors are on
+Planète Casio.
 
 ## Licence
 
