@@ -35,7 +35,10 @@ cp packaging/dist/README.txt "$OUT/README.txt"
 cp "$WIN" "$OUT/casio-unlocked.exe"
 (cd "$OUT" && zip -9 -q -X casio-unlocked-windows.zip casio-unlocked.exe README.txt && rm casio-unlocked.exe)
 (cd "$OUT" && sha256sum casio-unlocked-linux-x86_64.tar.xz casio-unlocked-windows.zip README.txt > SHA256SUMS)
-for f in "$OUT"/*.tar.xz "$OUT"/*.zip; do
-    [ "$(stat -c %s "$f")" -lt 10000000 ] || { echo "$f is over 10 MB, too big for one Discord upload" >&2; exit 1; }
-done
+# The Windows zip goes on the jailbreak card as a file, so it must fit. The Linux tar.xz passed 10 MB with the
+# emulators (0.5.6): the card links it to the Pages site instead.
+f="$OUT/casio-unlocked-windows.zip"
+[ "$(stat -c %s "$f")" -lt 10000000 ] || { echo "$f is over 10 MB, too big for one Discord upload" >&2; exit 1; }
+f="$OUT/casio-unlocked-linux-x86_64.tar.xz"
+[ "$(stat -c %s "$f")" -lt 10000000 ] || echo "note: $f is over 10 MB: link it, don't attach it" >&2
 ls -la "$OUT"; cat "$OUT/SHA256SUMS"

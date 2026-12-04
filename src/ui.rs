@@ -1425,7 +1425,7 @@ impl Installer {
                                 .line_height(px(15.))
                                 .text_color(rgb(GREY))
                                 .child(a.credit)
-                                .when(!a.page.is_empty(), |d| d.child(page_link(SharedString::from(format!("{}-page", a.key)), "Planète Casio page", a.page))),
+                                .when(!a.page.is_empty(), |d| d.child(page_link(SharedString::from(format!("{}-page", a.key)), if a.page.contains("planet-casio") { "Planète Casio page" } else { "Original project" }, a.page))),
                         ),
                 )
         });
@@ -1712,7 +1712,7 @@ impl Render for Installer {
 
 pub fn run() {
     Application::new().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(720.), px(640.)), cx);
+        let bounds = Bounds::centered(None, size(px(720.), px(720.)), cx);
         let window = cx
             .open_window(
                 WindowOptions {
