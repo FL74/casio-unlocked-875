@@ -83,6 +83,7 @@ This would not exist without [Planète Casio](https://www.planet-casio.com/Fr/).
 - [Momento](https://www.planet-casio.com/Fr/programmes/programme4154-1-momento-kikoodx-jeux-actionsport.html), [Dumb Clicker Goto Edition](https://www.planet-casio.com/Fr/programmes/programme4137-1-dumb-clicker-goto-edition-kikoodx-jeux-add-ins.html) and [ProtoMine](https://www.planet-casio.com/Fr/programmes/programme4157-1-protomine-kikoodx-jeux-add-ins.html) by KikooDX.
 - Bad Apple!! by ZUN and Alstroemeria Records, video by Anira.
 - [NESizm](https://github.com/tswilliamson/nesizm) and [Prizoop](https://github.com/tswilliamson/prizoop) by Tim Williamson (MIT), CG100 ports by xamero.
+- [Abyss](https://github.com/TheoPetreanu/abyss-cg100) by ~TanksForDying (GPL-2.0-or-later), after Krillion. ABYSS.DAT is CC BY-SA 4.0, with word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer and words from [SCOWL](http://wordlist.aspell.net/).
 
 The other CG100 ports, CG100+ and the Bad Apple player are by Casio Unlocked. The originals and their authors are on
 Planète Casio.

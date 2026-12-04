@@ -1712,7 +1712,7 @@ impl Render for Installer {
 
 pub fn run() {
     Application::new().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(720.), px(720.)), cx);
+        let bounds = Bounds::centered(None, size(px(720.), px(760.)), cx);
         let window = cx
             .open_window(
                 WindowOptions {
