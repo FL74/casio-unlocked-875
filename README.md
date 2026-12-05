@@ -126,4 +126,5 @@ Public License v3 it builds on). The payload files are not covered by it.
 Not affiliated with CASIO. Jailbreaking can leave a calculator needing a reflash; use at your own risk.
 If you have an exam, it's your responsibility to remove the jailbreak with Restore stock OS first.
 
-Questions or a failed flash? Ask in the [Discord](https://discord.gg/RHapgDBtj7) and post your `casio-unlocked.log`.
+Questions or a failed flash? Ask in the [Discord](https://discord.gg/RHapgDBtj7). The downloads send their log to us
+after each step by themselves, so there's no need to post it.
