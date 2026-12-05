@@ -54,6 +54,8 @@ pack apps/xamero/Prizoop.g3a           Prizoop.g3a
 # Abyss by TanksForDying (ref/apps/tanks/SOURCES). g3a GPL-2.0-or-later, ABYSS.DAT CC BY-SA 4.0.
 pack apps/tanks/Abyss.g3a              Abyss.g3a
 pack apps/tanks/ABYSS.DAT              ABYSS.DAT
+# Pips, our dice roguelike (ref/apps/pips/SOURCES: ~/dev/pips commit and SHA-256).
+pack apps/pips/Pips.g3a                Pips.g3a
 # Beta ports from ~/dev/cg100-ports (ref/apps/beta/SOURCES has each one's commit and SHA-256).
 for f in Duet.g3a Maverick.g3a MOMENTO.g3a DCGE.g3a; do pack apps/beta/$f $f; done
 pack apps/beta/ProtoMine.g3a ProtoMin.g3a  # 8.3 name on the drive

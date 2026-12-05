@@ -23,6 +23,7 @@ const FILES: &[(&str, &[u8])] = &[
     zst!("Prizoop.g3a"),
     zst!("Abyss.g3a"),
     zst!("ABYSS.DAT"),
+    zst!("Pips.g3a"),
     zst!("Duet.g3a"),
     zst!("Maverick.g3a"),
     zst!("MOMENTO.g3a"),
@@ -312,6 +313,15 @@ pub const APPS: &[App] = &[
         credit: "Abyss: ~TanksForDying, GPL-2.0. Word data CC BY-SA 4.0.",
         page: "https://github.com/TheoPetreanu/abyss-cg100",
         files: &["Abyss.g3a", "ABYSS.DAT"],
+        beta: false,
+    },
+    App {
+        key: "pips",
+        label: "Pips",
+        desc: "Dice roguelike. Score hands, collect charms, beat 8 antes.",
+        credit: "Pips: Casio Unlocked.",
+        page: "",
+        files: &["Pips.g3a"],
         beta: false,
     },
     App {

@@ -85,7 +85,7 @@ This would not exist without [Planète Casio](https://www.planet-casio.com/Fr/).
 - [NESizm](https://github.com/tswilliamson/nesizm) and [Prizoop](https://github.com/tswilliamson/prizoop) by Tim Williamson (MIT), CG100 ports by xamero.
 - [Abyss](https://github.com/TheoPetreanu/abyss-cg100) by ~TanksForDying (GPL-2.0-or-later), after Krillion. ABYSS.DAT is CC BY-SA 4.0, with word frequencies from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer and words from [SCOWL](http://wordlist.aspell.net/).
 
-The other CG100 ports, CG100+ and the Bad Apple player are by Casio Unlocked. The originals and their authors are on
+The other CG100 ports, CG100+, Pips and the Bad Apple player are by Casio Unlocked. The originals and their authors are on
 Planète Casio.
 
 ## Licence
