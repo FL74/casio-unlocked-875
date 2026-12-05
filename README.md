@@ -6,10 +6,22 @@
 **Help, bug reports and new apps: [join the Discord](https://discord.gg/RHapgDBtj7)** or the
 [Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
 
-The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+ (model 876 on any OS, model 875 on
-02.00.0202 or 02.00.2202): it writes the OS with the add-in menu hook, copies the menu and apps over USB,
-puts CASIO's own OS back for exams, and updates CG100+. One Rust binary per platform (Windows 10/11 x64 and
-Linux x86_64), with a [GPUI](https://www.gpui.rs) window.
+The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+. One Rust binary per platform (Windows 10/11
+x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It has four jobs:
+
+- **Jailbreak**: writes CASIO's OS with the add-in menu hook over CASIO's own OS Update protocol, then copies the
+  menu ([MPM](https://git.planet-casio.com/PlaneteCasio/mpm)) and the apps you tick in USB Flash mode. Open the
+  menu on the calculator with HOME, then TOOLS.
+- **Restore stock OS**: writes CASIO's unmodified OS back. Files on the calculator stay.
+- **Add apps**: copies games and apps to a calculator that's already jailbroken, without writing the OS.
+- **Update CG100+**: replaces CG100+ with the version inside the app (in USB Flash mode, or on Linux over
+  CG100+'s own USB link while it runs).
+
+If a flash stops before anything is written (on Windows usually error 55, a calculator still settling on USB),
+the app waits and tries again by itself, up to 3 more times. It never retries once the write has started.
+
+**Supported:** model 876 on any OS version, and model 875 on 02.00.0202 or 02.00.2202. Other models and versions
+are refused before anything is written. Apps are off on model 875 until they've been tested on one.
 
 **Downloads** (ready to run, with everything inside): https://casio-unlocked.pages.dev/
 
@@ -19,14 +31,23 @@ Linux x86_64), with a [GPUI](https://www.gpui.rs) window.
 Each GitHub release here holds only `latest.json`, which the app reads on start to offer a newer version
 (the builds themselves are on the site above).
 
+Related repositories:
+
+- [CG100+](https://github.com/PointOfPressure/cg100-plus): CASIO's OS rebuilt as an add-in, with exact answers
+  and worked steps. The installer offers it first.
+- [cg100-sdk](https://github.com/PointOfPressure/cg100-sdk): write your own add-ins, with a prebuilt toolchain.
+
 ## The payload is not in this repository
 
 The app carries its files inside the binary, in `payload/`: CASIO's OS images (with and without the hook),
 CASIO's flasher, the add-in menu, and the apps it offers (CG100+, CGDoom with the DOOM shareware WAD, Bad Apple
 and others, each under its own authors' terms). None of that is ours to publish as source, so **`payload/` is
-left out here**, and the source does not build without it.
+left out here**.
 
-To supply it, put the inputs under `ref/` at the paths `tools/pack-payload.sh` names (the OS images, the
+To compile without it (CI, code checks, pull requests), `tools/stub-payload.sh` writes empty payload files. That
+build can't flash or copy anything: every file fails its SHA-256 check.
+
+For a working build, put the inputs under `ref/` at the paths `tools/pack-payload.sh` names (the OS images, the
 flasher, `mpm.bin`, the `.g3a` apps and their data files) and run:
 
 ```sh
@@ -62,14 +83,23 @@ At run time, `CU_NO_UPDATE=1` turns off the update check.
 
 ## Layout
 
+- `src/main.rs`: start-up, the `selftest` command, the root helper on Linux.
 - `src/proto.rs`: CASIO's OS Update protocol (packets, sequence, a mock calculator for the selftest).
-- `src/job.rs`, `src/device.rs`: the flash job; Linux runs it as root through pkexec, over SG_IO
+- `src/device.rs`, `src/job.rs`: the flash job and its retries; Linux runs it as root through pkexec, over SG_IO
   (`src/sg.rs`); Windows over SCSI pass-through (`src/spt.rs`).
+- `src/payload.rs`: the packed files, their SHA-256 check, which OS image fits which model, the app list.
 - `src/storage.rs`, `src/storage_win.rs`, `src/apps.rs`: USB Flash mode: the drive, free space, copy, eject.
 - `src/link.rs`, `src/usbfs.rs`, `src/lz.rs`: Update CG100+ over CG100+'s own USB link (Linux).
 - `src/update.rs`: the app's own update (`latest.json`, SHA-256 check, swap, restart).
+- `src/selftest.rs`: every job against the mock calculator, plus the OS images' CASIO checksums.
 - `src/ui.rs`: the window. `src/log.rs`: `casio-unlocked.log`.
-- `tools/`: `make-dist.sh`, `pack-payload.sh`, `mkpatch.py` (the stock-OS patch), `release.sh`.
+- `tools/`: `make-dist.sh` (both builds and selftests), `pack-payload.sh`, `stub-payload.sh`, `mkpatch.py` (the
+  stock-OS patch), `release.sh`, `export-public.sh` (how this repo is made from the private tree).
+
+## Contributing
+
+Read `AGENTS.md` first. This repo is exported from a private tree that holds the payload, so pull requests are
+ported over by hand: keep each one small and about one thing, and say what was run on a real calculator.
 
 ## Credits
 
@@ -93,7 +123,7 @@ Planète Casio.
 LGPL-3.0-or-later: see `LICENSE` (the GNU Lesser General Public License v3) and `COPYING` (the GNU General
 Public License v3 it builds on). The payload files are not covered by it.
 
-Not affiliated with CASIO. Jailbreaking can leave a calculator needing a reflash; use at your own risk, and
-put the stock OS back before exams.
+Not affiliated with CASIO. Jailbreaking can leave a calculator needing a reflash; use at your own risk.
+If you have an exam, it's your responsibility to remove the jailbreak with Restore stock OS first.
 
 Questions or a failed flash? Ask in the [Discord](https://discord.gg/RHapgDBtj7) and post your `casio-unlocked.log`.
