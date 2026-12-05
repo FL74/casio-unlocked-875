@@ -12,17 +12,19 @@ DEST=${1:?usage: tools/export-public.sh DEST [--list]}
 [ -z "$(git status --porcelain -- src Cargo.toml Cargo.lock build.rs assets packaging vendor tools functions)" ] \
     || { echo "uncommitted source changes: commit first (the export is HEAD)" >&2; exit 1; }
 ALLOW=(src Cargo.toml Cargo.lock build.rs assets packaging vendor functions
-       tools/make-dist.sh tools/pack-payload.sh tools/mkpatch.py tools/release.sh tools/export-public.sh)
+       tools/make-dist.sh tools/pack-payload.sh tools/mkpatch.py tools/release.sh tools/export-public.sh tools/stub-payload.sh)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 git archive HEAD -- "${ALLOW[@]}" | tar -x -C "$T"
-cp tools/public/README.md tools/public/LICENSE tools/public/COPYING "$T/"
+cp tools/public/README.md tools/public/LICENSE tools/public/COPYING tools/public/AGENTS.md tools/public/CLAUDE.md "$T/"
+mkdir -p "$T/.github" && cp -r tools/public/github/. "$T/.github/"
 cp tools/public/gitignore "$T/.gitignore"
 
 bad=0
 no() { echo "REFUSED: $*" >&2; bad=1; }
 while IFS= read -r f; do
     case "$f" in
+        .github/workflows/ci.yml|.github/pull_request_template.md) ;;
         payload/*|ref/*|dist/*|dist.*/*|site/*|target/*|phase2/*|.github/*) no "$f (folder that stays private)";;
     esac
     case "${f##*/}" in
