@@ -150,6 +150,15 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
         let msgs = collect(&mut m);
         check("job: 876 on 02.20.0202 -> 02.20 876 image", msgs.last() == Some(&Msg::Done(Action::Jailbreak, Kit::M876)), String::new());
     }
+    {
+        // An earlier try left CASIO's flasher running: skip the upload, read back, write as usual.
+        let mut m = calc(b"876\0\0\xAA", b"02.20.0202");
+        m.flasher_running = true;
+        let msgs = collect(&mut m);
+        check("job: flasher already running -> no upload, 876 image written",
+              msgs.last() == Some(&Msg::Done(Action::Jailbreak, Kit::M876)) && m.upload.is_empty() && m.verified,
+              format!("{:?}", msgs.last()));
+    }
     for v in [&b"02.00.0202"[..], b"02.00.2202"] {
         let mut m = calc(b"875\0\0U", v);
         let msgs = collect(&mut m);

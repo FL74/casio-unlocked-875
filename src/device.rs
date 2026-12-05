@@ -61,17 +61,72 @@ fn open() -> proto::R<crate::spt::SptTransport> {
     crate::spt::SptTransport::open()
 }
 
+/// The calc's USB identity, to tell when it has stopped coming and going.
+fn calc_id() -> Option<String> {
+    #[cfg(windows)]
+    return crate::spt::find_calc().map(|(_, id)| id);
+    #[cfg(target_os = "linux")]
+    return crate::sg::find_calc().map(|(p, pid, dev)| format!("{p} {pid} {dev}"));
+}
+
+/// Waits until the same calc has been on USB for 2.5 s (it drops off and comes back after a failed
+/// try, sometimes running the flasher). False if that doesn't happen within 20 s.
+fn settle() -> bool {
+    use std::time::{Duration, Instant};
+    std::thread::sleep(Duration::from_secs(1));
+    let t0 = Instant::now();
+    let mut seen: Option<(String, Instant)> = None;
+    while t0.elapsed() < Duration::from_secs(20) {
+        match (calc_id(), &seen) {
+            (Some(id), Some((was, since))) if *was == id => {
+                if since.elapsed() >= Duration::from_millis(2500) {
+                    return true;
+                }
+            }
+            (Some(id), _) => seen = Some((id, Instant::now())),
+            (None, _) => seen = None,
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+/// Opens the calc and runs the flash, trying again by itself (up to 3 more times) when a try fails
+/// before anything was written. From the install logs (3-4 Dec), every such failure cleared on a manual
+/// retry: Windows error 55 when Jailbreak is pressed while the calc is still settling on USB or drops
+/// mid-upload, then a calc left half way, which answers the flasher's last packet with a plain ACK and
+/// comes back running the flasher (stage_info now carries on from there). Never retries once the OS
+/// write has started, a refusal, the OS ERROR screen or the wrong USB mode.
+fn flash_retrying(action: Action, send: &mut dyn FnMut(Msg)) {
+    const TRIES: u32 = 4;
+    for n in 1..=TRIES {
+        let mut held = None;
+        let mut keep = |m: Msg| match m {
+            Msg::Failed(Why::Before, _) if n < TRIES => held = Some(m),
+            m => send(m),
+        };
+        match open() {
+            Ok(mut tr) => job::flash(&mut tr, action, &mut keep),
+            Err(f) => keep(open_failed(f)),
+        }
+        let Some(Msg::Failed(why, text)) = held else { return };
+        log::line(&format!("try {n} of {TRIES} stopped before writing ({text}); trying again once the calc settles"));
+        send(Msg::Ev(Event::Status(format!("nothing was written ({text}); trying again ({}/{TRIES})", n + 1))));
+        if !settle() {
+            log::line("the calc didn't stay on USB for 2.5 s within 20 s; giving up");
+            return send(Msg::Failed(why, text));
+        }
+    }
+}
+
 /// Starts the flash. Messages arrive on the receiver; the last one is Done or Failed.
 pub fn start_flash(action: Action) -> mpsc::Receiver<Msg> {
     let (tx, rx) = mpsc::channel();
     #[cfg(windows)]
-    std::thread::spawn(move || match open() {
-        Ok(mut tr) => job::flash(&mut tr, action, &mut |m| {
+    std::thread::spawn(move || {
+        flash_retrying(action, &mut |m| {
             let _ = tx.send(m);
-        }),
-        Err(f) => {
-            let _ = tx.send(open_failed(f));
-        }
+        })
     });
     #[cfg(target_os = "linux")]
     std::thread::spawn(move || linux_helper(action, tx));
@@ -237,10 +292,7 @@ pub fn helper_main(action: Option<&str>) -> i32 {
         send(Msg::Failed(Why::Before, "helper: no action given".into()));
         return 2;
     };
-    match open() {
-        Ok(mut tr) => job::flash(&mut tr, action, &mut send),
-        Err(f) => send(open_failed(f)),
-    }
+    flash_retrying(action, &mut send);
     0
 }
 

@@ -246,8 +246,12 @@ fn ack_or_reconnect(tr: &mut dyn Transport, what: &str) -> R<()> {
     Ok(())
 }
 
-/// Handshake + device info. Returns the OS version (None if the calc skipped device info).
-pub fn stage_info(tr: &mut dyn Transport, ev: &mut dyn FnMut(Event)) -> R<Option<String>> {
+/// Handshake + device info. Returns the OS version (None if the calc skipped device info) and whether
+/// CASIO's flasher is already running: a try that failed on "last flasher packet" (plain ACK instead of
+/// 0306D) leaves the calc back on USB as 000000000001 running it, and the flasher answers 0A with
+/// 15 "0406C" (the read-back sends 0A and ignores that reply). Then the upload is skipped; the read-back
+/// checks every packet, so a calc that isn't really in the flasher fails there, before any write.
+pub fn stage_info(tr: &mut dyn Transport, ev: &mut dyn FnMut(Event)) -> R<(Option<String>, bool)> {
     tr.write(&simple(0x05, 0x00))?;
     let got = tr.read(6, READ_TIMEOUT)?;
     if got == nak04() {
@@ -260,6 +264,10 @@ pub fn stage_info(tr: &mut dyn Transport, ev: &mut dyn FnMut(Event)) -> R<Option
     for (st, alt) in [(0x07u8, nak04()), (0x0A, simple(0x06, 0x07))] {
         tr.write(&simple(0x01, st))?;
         let got = tr.read(6, READ_TIMEOUT)?;
+        if st == 0x0A && got == nak04() {
+            ev(Event::Status("the flasher is already running (left by an earlier try), skipping the upload".into()));
+            return Ok((None, true));
+        }
         if got != ack() && got != alt {
             return proto(format!("command {st:02X}: calc answered {:?}", show(&got)));
         }
@@ -268,7 +276,7 @@ pub fn stage_info(tr: &mut dyn Transport, ev: &mut dyn FnMut(Event)) -> R<Option
     let got = tr.read(6, READ_TIMEOUT)?;
     if got != ack() {
         ev(Event::Status(format!("command 06 -> {:?}, skipping device info like the official app", show(&got))));
-        return Ok(None);
+        return Ok((None, false));
     }
     tr.write(&simple(0x01, 0x01))?;
     let reply = tr.read(198, READ_TIMEOUT)?;
@@ -279,7 +287,7 @@ pub fn stage_info(tr: &mut dyn Transport, ev: &mut dyn FnMut(Event)) -> R<Option
     }
     let ver = String::from_utf8_lossy(&d[0x60..0x6A]).into_owned();
     ev(Event::Version(ver.clone()));
-    Ok(Some(ver))
+    Ok((Some(ver), false))
 }
 
 pub fn stage_upload(tr: &mut dyn Transport, flasher: &[u8], ev: &mut dyn FnMut(Event)) -> R<()> {
@@ -448,12 +456,14 @@ pub fn run(
     ev: &mut dyn FnMut(Event),
 ) -> R<(Option<String>, Option<Vec<u8>>)> {
     let res = (|| {
-        let ver = stage_info(tr, ev)?;
+        let (ver, flasher_up) = stage_info(tr, ev)?;
         if stage == Stage::Info {
             tr.write(&term_ok())?;
             return Ok((ver, None));
         }
-        stage_upload(tr, flasher, ev)?;
+        if !flasher_up {
+            stage_upload(tr, flasher, ev)?;
+        }
         let boot = stage_readback(tr, ev)?;
         ev(Event::Model(String::from_utf8_lossy(&boot[ID_IN_BOOT..ID_IN_BOOT + 3]).into_owned()));
         let img = choose(ver.as_deref(), &boot, ev)?;
@@ -495,6 +505,8 @@ pub struct MockCalc {
     pub os_error: bool,
     /// Simulate the cable being pulled after this many OS packets.
     pub unplug_after: Option<usize>,
+    /// CASIO's flasher is already running (left by an earlier try): 0A answers 15 "0406C".
+    pub flasher_running: bool,
 }
 
 impl MockCalc {
@@ -513,6 +525,7 @@ impl MockCalc {
             verified: false,
             os_error: false,
             unplug_after: None,
+            flasher_running: false,
         }
     }
 
@@ -601,6 +614,7 @@ impl Transport for MockCalc {
                 body[0x60..0x6A].copy_from_slice(&self.version);
                 self.out.extend(packet(0x06, 0x02, Some(&body), false));
             }
+            (0x01, 0x0A) if self.flasher_running => self.out.extend(nak04()),
             (0x01, 0x0A) => self.out.extend(simple(0x06, 0x07)), // what the real calc answered on 27 Nov
             (0x01, 0x06 | 0x07 | 0x4F) => self.ackq(false),
             (0x01, 0x56) => {
