@@ -10,7 +10,7 @@ The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+. One Rust binar
 x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It has four jobs:
 
 - **Jailbreak**: writes CASIO's OS with the add-in menu hook over CASIO's own OS Update protocol, then copies the
-  menu ([MPM](https://git.planet-casio.com/PlaneteCasio/mpm)) and the apps you tick in USB Flash mode. Open the
+  add-in menu and the apps you tick in USB Flash mode. Open the
   menu on the calculator with HOME, then TOOLS.
 - **Restore stock OS**: writes CASIO's unmodified OS back. Files on the calculator stay.
 - **Add apps**: copies games and apps to a calculator that's already jailbroken, without writing the OS.
@@ -105,7 +105,6 @@ ported over by hand: keep each one small and about one thing, and say what was r
 
 This would not exist without [Planète Casio](https://www.planet-casio.com/Fr/).
 
-- [MPM](https://git.planet-casio.com/PlaneteCasio/mpm), the add-in menu everything here rests on.
 - [gint](https://git.planet-casio.com/Lephenixnoir/gint) and the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk) by Lephenixnoir.
 - [CGDoom](https://www.planet-casio.com/Fr/forums/topic16905-1-cgdoom-10-doom-finalement-porte-sur-graph-90e.html) by MPoupe and Lephenixnoir, from id Software's DOOM.
 - [Duet](https://www.planet-casio.com/Fr/programmes/programme4173-1-duet-yatis-lephe-jeux-add-ins.html) by Yatis and Lephenixnoir.

@@ -311,7 +311,7 @@ pub fn cli(stage: Stage, action: Action) -> i32 {
     let mut choose = |ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
         let (k, img) = job::prepare(action, ver, boot, ev)?;
         match action {
-            Action::Jailbreak => println!("would {} with {} and copy {}; nothing written", action.tag(), k.image(), k.mpm()),
+            Action::Jailbreak => println!("would {} with {} and copy {}; nothing written", action.tag(), k.image(), k.menu_bin()),
             Action::Restore => println!("would {} with {}; nothing written", action.tag(), k.image_for(action).unwrap_or("?")),
         }
         Ok(img)

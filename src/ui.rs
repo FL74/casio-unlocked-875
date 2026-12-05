@@ -240,7 +240,7 @@ impl Installer {
                 };
                 // CG100+ already there and current, as on a calc that had it copied before.
                 let have = vec![("CGOS.g3a", crate::payload::size("CGOS.g3a"), true)];
-                self.look = Some(Look { free: 4_312_000, menu, have, mpm_is: None });
+                self.look = Some(Look { free: 4_312_000, menu, have, menu_is: None });
                 if d == "addapps-full" {
                     self.apps = vec![true; APPS.len()];
                     self.look.as_mut().unwrap().free = 900_000;
@@ -280,7 +280,7 @@ impl Installer {
                 self.on_flash(Msg::Done(Action::Jailbreak, k));
                 if d != "apps-wait" {
                     self.drive = Some(Drive { dev: "/dev/sdx1".into(), disk: "/dev/sdx".into(), size: 4_500_000 });
-                    self.look = Some(Look { free: 4_480_000, menu: Menu::Missing, have: vec![], mpm_is: None });
+                    self.look = Some(Look { free: 4_480_000, menu: Menu::Missing, have: vec![], menu_is: None });
                 }
                 if d == "nospace" {
                     self.on_copy(no_space(1_500_000, 900_000));
@@ -320,7 +320,7 @@ impl Installer {
                 self.drive = drive();
                 let have = if d == "update-same" { vec![("CGOS.g3a", payload::size("CGOS.g3a"), true)] } else { old };
                 let free = if d == "update-full" { 120_000 } else { 1_850_000 };
-                self.look = Some(Look { free, menu: Menu::Ok, have, mpm_is: None });
+                self.look = Some(Look { free, menu: Menu::Ok, have, menu_is: None });
                 if d == "update-copying" {
                     self.copying = true;
                     self.progress = 0.4;
@@ -450,7 +450,7 @@ impl Installer {
         if let Some(rx) = &self.look_rx {
             match rx.try_recv() {
                 Ok(Ok(l)) => {
-                    log::line(&format!("drive read: {} free, menu {:?}, mpm {:?}, have {:?}", l.free, l.menu, l.mpm_is, l.have));
+                    log::line(&format!("drive read: {} free, menu {:?}, ours {:?}, have {:?}", l.free, l.menu, l.menu_is, l.have));
                     self.look = Some(l);
                     self.look_err = None;
                     self.look_rx = None;
@@ -717,7 +717,7 @@ impl Installer {
     fn blocked(&self) -> Option<&'static str> {
         if self.apps_only {
             (self.look.as_ref()?.menu == Menu::Old)
-                .then_some("Apps are off: this calculator has model 875's add-in menu (MPM 1.0), where CG100+ and DOOM crash.")
+                .then_some("Apps are off: this calculator has model 875's old add-in menu, where CG100+ and DOOM crash.")
         } else {
             self.kit
                 .filter(|k| !k.apps_supported())
@@ -727,7 +727,7 @@ impl Installer {
 
     /// (payload, drive name) for everything Copy will write.
     fn plan(&self) -> Vec<(&'static str, &'static str)> {
-        let menu = if self.apps_only { None } else { self.kit.map(|k| k.mpm()) };
+        let menu = if self.apps_only { None } else { self.kit.map(|k| k.menu_bin()) };
         let picks = if self.blocked().is_some() { vec![false; APPS.len()] } else { self.apps.clone() };
         apps::plan(menu, &picks)
     }
@@ -1479,8 +1479,7 @@ impl Installer {
                     .text_size(px(12.))
                     .line_height(px(15.))
                     .text_color(rgb(GREY))
-                    .child("Built on MPM by Planète Casio, and gint and the fxSDK by Lephenixnoir.")
-                    .child(page_link("pc-mpm", "MPM", "https://git.planet-casio.com/PlaneteCasio/mpm"))
+                    .child("Built with gint and the fxSDK by Lephenixnoir.")
                     .child(page_link("pc-gint", "gint", "https://git.planet-casio.com/Lephenixnoir/gint"))
                     .child(page_link("pc-fxsdk", "fxSDK", "https://git.planet-casio.com/Lephenixnoir/fxsdk")),
             )

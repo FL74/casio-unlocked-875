@@ -13,8 +13,8 @@ pub struct Look {
     pub menu: Menu,
     /// (drive name, its size, same bytes as ours) for each app file and mpm.bin already there.
     pub have: Vec<(&'static str, u64, bool)>,
-    /// The payload the drive's mpm.bin equals, if any (mpm-876.bin or mpm-875.bin).
-    pub mpm_is: Option<&'static str>,
+    /// The payload the drive's mpm.bin equals, if any (menu-876.bin or menu-875.bin).
+    pub menu_is: Option<&'static str>,
 }
 
 /// Every drive name the Apps step may write.
@@ -24,11 +24,11 @@ fn all_names() -> impl Iterator<Item = &'static str> {
 
 /// Reads the drive: free space, which menu, which of our files are there and whether they're current.
 pub fn look(root: &Path, free: u64) -> Look {
-    let mpm = fs::read(root.join("mpm.bin")).ok();
-    let menu = payload::menu_kind(mpm.as_deref());
-    let mpm_is = ["mpm-876.bin", "mpm-875.bin"]
+    let on_drive = fs::read(root.join("mpm.bin")).ok();
+    let menu = payload::menu_kind(on_drive.as_deref());
+    let menu_is = ["menu-876.bin", "menu-875.bin"]
         .into_iter()
-        .find(|m| mpm.as_deref().is_some_and(|d| payload::get(m).is_ok_and(|p| p == d)));
+        .find(|m| on_drive.as_deref().is_some_and(|d| payload::get(m).is_ok_and(|p| p == d)));
     let mut have = vec![];
     for name in all_names() {
         let Ok(m) = fs::metadata(root.join(name)) else { continue };
@@ -38,7 +38,7 @@ pub fn look(root: &Path, free: u64) -> Look {
             && fs::read(root.join(name)).ok().zip(payload::get(name).ok()).is_some_and(|(a, b)| a == b);
         have.push((name, m.len(), same));
     }
-    Look { free, menu, have, mpm_is }
+    Look { free, menu, have, menu_is }
 }
 
 impl Look {
@@ -54,7 +54,7 @@ impl Look {
         list.iter()
             .map(|&(src, dst)| match self.old(dst) {
                 Some((_, true)) => 0,
-                Some(_) if dst == "mpm.bin" && self.mpm_is == Some(src) => 0,
+                Some(_) if dst == "mpm.bin" && self.menu_is == Some(src) => 0,
                 old => storage::extra(dst, payload::size(src), old.map(|o| o.0)),
             })
             .sum()

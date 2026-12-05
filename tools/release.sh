@@ -53,6 +53,8 @@ mkdir -p site/dl
 if curl -fsSL --max-time 20 "$SITE_URL/dl/VERSIONS" -o site/dl/VERSIONS.live 2>/dev/null; then
     while read -r f; do
         [[ $f =~ ^[A-Za-z0-9._-]+$ ]] || continue
+        # Taken down on purpose (site/dl/RETIRED, one name per line; copies in ~/dev/casio-unlocked/old-releases).
+        [ -f site/dl/RETIRED ] && grep -qxF "$f" site/dl/RETIRED && continue
         [ -f "site/dl/$f" ] || { say "fetching back $f from the live site"; curl -fsSL "$SITE_URL/dl/$f" -o "site/dl/$f"; }
     done < site/dl/VERSIONS.live
 fi

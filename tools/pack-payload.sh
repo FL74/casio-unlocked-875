@@ -29,20 +29,19 @@ if [ "${1:-}" = CGOS.g3a ]; then
 elif [ -n "${1:-}" ]; then
     echo "usage: tools/pack-payload.sh [CGOS.g3a]" >&2; exit 2
 fi
-rm -f payload/os-2.20-mpm-876.bin.zst payload/os-2.00-mpm-875.bin.zst
+rm -f payload/os-2.20-cu-876.bin.zst payload/os-2.00-cu-875.bin.zst
 pack restore/flasher-bfd.bin          flasher-bfd.bin
 # Both OS images go in one stream (876 then 875): they share most bytes, so the pair packs to 4.8 MB
 # instead of 8.7 MB. The app cuts each image back out (payload.rs SLICES) and checks its own SHA-256.
-cat "$R/mpm-0212/os-2.20-mpm-876-fixed.bin" "$R/mpm-0212/friends-0202/os-2.00-mpm-875.bin" > payload/os-pair.bin.raw
+cat "$R/cu/os-2.20-cu-876.bin" "$R/cu/os-2.00-cu-875.bin" > payload/os-pair.bin.raw
 zstd -q --ultra -22 --long=25 -f payload/os-pair.bin.raw -o payload/os-pair.bin.zst
-for f in os-2.20-mpm-876.bin:mpm-0212/os-2.20-mpm-876-fixed.bin os-2.00-mpm-875.bin:mpm-0212/friends-0202/os-2.00-mpm-875.bin; do
+for f in os-2.20-cu-876.bin:cu/os-2.20-cu-876.bin os-2.00-cu-875.bin:cu/os-2.00-cu-875.bin; do
     sha256sum "$R/${f#*:}" | sed "s|  .*|  ${f%%:*}|" > "payload/${f%%:*}.sum"
     echo "$(stat -c %s "$R/${f#*:}")  ${f%%:*}" > "payload/${f%%:*}.size"
 done
-# Both models get the clean menu (~/dev/mpm-0220 branch menu-clean, 0a859d3): drawn in code, no Casio pixels,
-# one binary that picks the 02.00 or 02.20 table itself. The old 14K menu is still at mpm-0212/stage/mpm.bin.
-pack mpm-clean/mpm.bin                 mpm-876.bin
-pack mpm-clean/mpm.bin                 mpm-875.bin
+# Our own loader and hook (~/dev/cu-loader, tests/run-all.sh). mpm.bin is the file name the hook loads.
+pack cu/mpm.bin                        menu-876.bin
+pack cu/mpm.bin                        menu-875.bin
 pack apps/CGOS.g3a                     CGOS.g3a
 pack apps/CGDoom.g3a                   CGDoom.g3a
 pack apps/DOOM1.WAD                    DOOM1.WAD
@@ -59,15 +58,15 @@ pack apps/pips/Pips.g3a                Pips.g3a
 # Beta ports from ~/dev/cg100-ports (ref/apps/beta/SOURCES has each one's commit and SHA-256).
 for f in Duet.g3a Maverick.g3a MOMENTO.g3a DCGE.g3a; do pack apps/beta/$f $f; done
 pack apps/beta/ProtoMine.g3a ProtoMin.g3a  # 8.3 name on the drive
-# Stock OS for Restore: CASIO's image with the model ID set, stored as the bytes that undo the MPM patch.
+# Stock OS for Restore: CASIO's image with the model ID set, stored as the bytes that undo our hook.
 # tools/prove-stock.sh shows both stock files equal what CASIO's own updaters write.
-patch() { # mpm-image stock-image name
+patch() { # jailbreak-image stock-image name
     python3 -I tools/mkpatch.py "$R/$1" "$R/$2" "payload/$3.patch.raw"
     zstd -q -19 -f "payload/$3.patch.raw" -o "payload/$3.patch.zst"
     sha256sum "$R/$2" | sed "s|  .*|  $3|" > "payload/$3.sum"
 }
-patch mpm-0212/os-2.20-mpm-876-fixed.bin mpm-0212/os-2.20-stock-876.bin os-2.20-stock-876.bin
-patch mpm-0212/friends-0202/os-2.00-mpm-875.bin mpm-0212/friends-0202/os-2.00-stock-875.bin os-2.00-stock-875.bin
+patch cu/os-2.20-cu-876.bin os-0212/os-2.20-stock-876.bin os-2.20-stock-876.bin
+patch cu/os-2.00-cu-875.bin os-0212/friends-0202/os-2.00-stock-875.bin os-2.00-stock-875.bin
 (cd payload && { sha256sum *.raw | sed 's/\.raw$//'; cat *.sum; } > SHA256SUMS \
     && { for f in *.raw; do echo "$(stat -c %s "$f")  ${f%.raw}"; done; cat *.size; } > SIZES && rm -f *.raw *.sum *.size)
 cgos_info

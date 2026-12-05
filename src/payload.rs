@@ -12,8 +12,8 @@ macro_rules! zst {
 const FILES: &[(&str, &[u8])] = &[
     zst!("flasher-bfd.bin"),
     zst!("os-pair.bin"),
-    zst!("mpm-876.bin"),
-    zst!("mpm-875.bin"),
+    zst!("menu-876.bin"),
+    zst!("menu-875.bin"),
     zst!("CGOS.g3a"),
     zst!("CGDoom.g3a"),
     zst!("DOOM1.WAD"),
@@ -36,16 +36,16 @@ const FILES: &[(&str, &[u8])] = &[
 /// Files cut out of a built-in file: (name, container, offset). Length comes from SIZES. Both OS images
 /// share one stream because they share most of their bytes (tools/pack-payload.sh).
 const SLICES: &[(&str, &str, usize)] = &[
-    ("os-2.20-mpm-876.bin", "os-pair.bin", 0),
-    ("os-2.00-mpm-875.bin", "os-pair.bin", 11927552),
+    ("os-2.20-cu-876.bin", "os-pair.bin", 0),
+    ("os-2.00-cu-875.bin", "os-pair.bin", 11927552),
 ];
 
 /// Files built at run time from a built-in file and a patch (tools/mkpatch.py). The result is checked
 /// against payload/SHA256SUMS like every other file, so a wrong base or patch can't get through.
-/// The stock images are CASIO's OS (tools/prove-stock.sh): the jailbreak image with the MPM patch undone.
+/// The stock images are CASIO's OS (tools/prove-stock.sh): the jailbreak image with our hook undone.
 const DERIVED: &[(&str, &str, &str)] = &[
-    ("os-2.20-stock-876.bin", "os-2.20-mpm-876.bin", "os-2.20-stock-876.bin.patch"),
-    ("os-2.00-stock-875.bin", "os-2.00-mpm-875.bin", "os-2.00-stock-875.bin.patch"),
+    ("os-2.20-stock-876.bin", "os-2.20-cu-876.bin", "os-2.20-stock-876.bin.patch"),
+    ("os-2.00-stock-875.bin", "os-2.00-cu-875.bin", "os-2.00-stock-875.bin.patch"),
 ];
 
 const SUMS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/payload/SHA256SUMS"));
@@ -133,7 +133,7 @@ fn apply_patch(img: &mut [u8], p: &[u8]) -> Result<(), String> {
 /// What the user asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
-    /// The OS with the MPM hook, then the add-in menu on the drive.
+    /// The OS with our hook, then the add-in menu on the drive.
     Jailbreak,
     /// CASIO's own OS, unmodified.
     Restore,
@@ -173,8 +173,8 @@ pub enum Kit {
 impl Kit {
     pub fn image(self) -> &'static str {
         match self {
-            Kit::M876 => "os-2.20-mpm-876.bin",
-            Kit::M875 => "os-2.00-mpm-875.bin",
+            Kit::M876 => "os-2.20-cu-876.bin",
+            Kit::M875 => "os-2.00-cu-875.bin",
         }
     }
     /// CASIO's unmodified OS for this model, if one is proven byte for byte (tools/prove-stock.sh).
@@ -199,10 +199,10 @@ impl Kit {
             Kit::M875 => "875",
         }
     }
-    pub fn mpm(self) -> &'static str {
+    pub fn menu_bin(self) -> &'static str {
         match self {
-            Kit::M876 => "mpm-876.bin",
-            Kit::M875 => "mpm-875.bin",
+            Kit::M876 => "menu-876.bin",
+            Kit::M875 => "menu-875.bin",
         }
     }
     pub fn os_label(self) -> &'static str {
@@ -231,7 +231,7 @@ pub fn pick(model: &[u8], ver: Option<&str>) -> Result<Kit, String> {
         b"876" => Ok(Kit::M876),
         b"875" => match ver {
             Some(v) if v.starts_with("02.00.0202") || v.starts_with("02.00.2202") => Ok(Kit::M875),
-            // 02.10 on 875: ref/mpm-0212/os-2.10-mpm-875.bin has never run on an 875 (CG100-KNOWLEDGE 23), so no.
+            // 02.10 on 875: a 02.10 image has never run on an 875 (CG100-KNOWLEDGE 23), so no.
             Some(v) => Err(ask(format!("Model 875 on {v} isn't supported yet. Only 02.00.0202 and 02.00.2202 are."))),
             None => Err(ask("Model 875 didn't report its OS version, so it can't be checked.".into())),
         },
@@ -374,10 +374,10 @@ pub const APPS: &[App] = &[
 /// CG100+'s settings file. Never in a payload, so copying never touches it.
 pub const CG100P_CFG: &str = "CG100P.CFG";
 
-/// SHA-256 of the MPM 1.0 menus we know (the 875 kit's, and the early 02.20 one). Apps crash under them.
-const MPM_1_0: &[&str] = &[
-    "35504b8f2f21483ff6e8cb710f901312930fdbf87b32f2039002731587e24ff4", // friends-0202/mpm.bin (the 875 kit's own menu)
-    "0e2c7cd6799268d77c362efe907b755739fb324d6f8d88ccd8bd9f78f62e5b00", // mpm-1.0-0220.bin
+/// SHA-256 of the old 1.0 menus we know (the first 875 kit's, and an early 02.20 one). Apps crash under them.
+const OLD_MENUS: &[&str] = &[
+    "35504b8f2f21483ff6e8cb710f901312930fdbf87b32f2039002731587e24ff4", // the first 875 kit's menu
+    "0e2c7cd6799268d77c362efe907b755739fb324d6f8d88ccd8bd9f78f62e5b00", // the early 02.20 menu
 ];
 
 /// What the add-in menu on a drive is, from its mpm.bin.
@@ -385,16 +385,16 @@ const MPM_1_0: &[&str] = &[
 pub enum Menu {
     /// No mpm.bin: not jailbroken, or the menu was deleted.
     Missing,
-    /// MPM 1.0 (the 875 kit): CG100+ and DOOM crash under it.
+    /// An old 1.0 menu (the first 875 kit): CG100+ and DOOM crash under it.
     Old,
-    /// Anything else (the clean menu, the 14K MPM 1.1 menu or a later build).
+    /// Anything else (our menu, or any other).
     Ok,
 }
 
-pub fn menu_kind(mpm: Option<&[u8]>) -> Menu {
-    match mpm {
+pub fn menu_kind(file: Option<&[u8]>) -> Menu {
+    match file {
         None => Menu::Missing,
-        Some(d) if MPM_1_0.contains(&sha256_hex(d).as_str()) => Menu::Old,
+        Some(d) if OLD_MENUS.contains(&sha256_hex(d).as_str()) => Menu::Old,
         Some(_) => Menu::Ok,
     }
 }

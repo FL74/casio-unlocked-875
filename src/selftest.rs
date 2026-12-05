@@ -12,7 +12,7 @@ fn hexsum(d: &[u8]) -> String {
 }
 
 /// Jailbreak images, then the stock images Restore writes. Same order as tools/py_packets.py.
-const IMAGES: [&str; 4] = ["os-2.00-mpm-875.bin", "os-2.20-mpm-876.bin", "os-2.00-stock-875.bin", "os-2.20-stock-876.bin"];
+const IMAGES: [&str; 4] = ["os-2.00-cu-875.bin", "os-2.20-cu-876.bin", "os-2.00-stock-875.bin", "os-2.20-stock-876.bin"];
 
 /// CASIO's OS checksum (CG100-KNOWLEDGE 18/19): (stored, computed).
 fn os_checksum(img: &[u8]) -> (u32, u32) {
@@ -51,7 +51,7 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
     let quiet = &mut |_e: Event| {};
 
     // --- every OS image: CASIO's checksum at 0xB5FFF8 holds (the calc stays in OS Update mode otherwise),
-    // and each stock image differs from its jailbreak image only in the MPM hook (+ that checksum).
+    // and each stock image differs from its jailbreak image only in the hook (+ that checksum).
     for name in IMAGES {
         let img = payload::get(name).expect("image");
         let (want, got) = os_checksum(&img);
@@ -100,7 +100,7 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
 
     // --- foreign bootcode refused before any write (Python selftest's last mock check)
     {
-        let img = payload::get("os-2.00-mpm-875.bin").unwrap();
+        let img = payload::get("os-2.00-cu-875.bin").unwrap();
         let mut before = img.clone();
         before[OS_START..OS_END].fill(0xFF);
         let mut bad = MockCalc::new(before, b"02.00.0212", &[]);
@@ -289,12 +289,12 @@ fn apps_checks(check: &mut dyn FnMut(&str, bool, String)) {
     }
     check("apps: CG100+ first, the only default pick", APPS[0].files == ["CGOS.g3a"] && apps::default_picks(true) == (0..APPS.len()).map(|i| i == 0).collect::<Vec<_>>(), String::new());
     check("apps: nothing picked where apps can't run", apps::default_picks(false).iter().all(|p| !p), String::new());
-    let m876 = payload::get("mpm-876.bin").unwrap();
-    let m875 = payload::get("mpm-875.bin").unwrap();
+    let m876 = payload::get("menu-876.bin").unwrap();
+    let m875 = payload::get("menu-875.bin").unwrap();
     check("apps: menu read from mpm.bin (none / 1.1), 875 gets the same menu", menu_kind(None) == Menu::Missing && menu_kind(Some(&m876)) == Menu::Ok && m875 == m876, String::new());
     let old = b"an old add-in menu".to_vec();
     check("apps: Add apps copies no menu", apps::plan(None, &apps::default_picks(true)) == [("CGOS.g3a", "CGOS.g3a")], String::new());
-    check("apps: 875 gets only its menu", apps::plan(Some(Kit::M875.mpm()), &apps::default_picks(Kit::M875.apps_supported())) == [("mpm-875.bin", "mpm.bin")], String::new());
+    check("apps: 875 gets only its menu", apps::plan(Some(Kit::M875.menu_bin()), &apps::default_picks(Kit::M875.apps_supported())) == [("menu-875.bin", "mpm.bin")], String::new());
 
     let base = std::env::temp_dir().join(format!("cu-selftest-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
@@ -309,9 +309,9 @@ fn apps_checks(check: &mut dyn FnMut(&str, bool, String)) {
     fs::write(drive.join("mpm.bin"), &old).unwrap();
     fs::write(drive.join("CGOS.g3a"), b"an older CG100+").unwrap();
     let all = vec![true; APPS.len()];
-    let plan = apps::plan(Some("mpm-876.bin"), &all);
+    let plan = apps::plan(Some("menu-876.bin"), &all);
     let look = apps::look(&drive, 10_000_000);
-    check("apps: fake drive: unknown menu seen", look.menu == Menu::Ok && look.mpm_is.is_none(), String::new());
+    check("apps: fake drive: unknown menu seen", look.menu == Menu::Ok && look.menu_is.is_none(), String::new());
     let files: Vec<_> = plan.iter().map(|&(s, d)| crate::storage::Copy { name: d.into(), data: payload::get(s).unwrap() }).collect();
     let exact = crate::storage::bytes_needed(&drive, &files);
     check("apps: space from sizes = space from bytes", look.need(&plan) == exact, format!("{exact} B"));
