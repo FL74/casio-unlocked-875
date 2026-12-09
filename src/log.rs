@@ -57,8 +57,9 @@ pub fn start(mode: &str) {
     *SENT.lock().unwrap() = f.as_ref().and_then(|(_, f)| f.metadata().ok()).map_or(0, |m| m.len());
     *FILE.lock().unwrap() = f;
     line(&format!(
-        "==== casio-unlocked {} {mode}, {} {} ====",
+        "==== casio-unlocked {}{} {mode}, {} {} ====",
         env!("CARGO_PKG_VERSION"),
+        option_env!("CU_TAG").map(|t| format!(" ({t})")).unwrap_or_default(),
         std::env::consts::OS,
         std::env::consts::ARCH
     ));

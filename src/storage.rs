@@ -14,7 +14,8 @@ pub struct Drive {
 }
 
 const MIN: u64 = 3_000_000;
-const MAX: u64 = 8_000_000;
+// Storage-unlocked calcs have a bigger drive (8.4 MB seen); the CASIO vendor id check keeps USB sticks out.
+const MAX: u64 = 16_000_000;
 
 pub struct Copy {
     pub name: String,

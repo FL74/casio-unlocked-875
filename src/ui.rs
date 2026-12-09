@@ -104,6 +104,8 @@ struct Installer {
     apps: Vec<bool>,
     /// Add apps on its own: a calc that's already jailbroken, in USB Flash mode. No OS write, no menu copy.
     apps_only: bool,
+    /// Unlock Exam Mode: CASIO's own exit over the cable (USB Flash / Unlock Exam Mode, a file written, eject).
+    unlock_mode: bool,
     /// The drive as read when it showed up (free space, menu, which apps are already there).
     look: Option<Look>,
     look_rx: Option<Receiver<Result<Look, String>>>,
@@ -160,6 +162,7 @@ impl Installer {
             drive: None,
             apps: apps::default_picks(true),
             apps_only: false,
+            unlock_mode: false,
             look: None,
             look_rx: None,
             look_err: None,
@@ -291,6 +294,17 @@ impl Installer {
                 }
             }
             "found-link" => self.usb = Usb::Link,
+            "unlocking" => {
+                self.usb = Usb::Storage;
+                self.unlock_mode = true;
+                self.copying = true;
+                self.progress = 0.5;
+            }
+            "unlock-done" => {
+                self.usb = Usb::Storage;
+                self.unlock_mode = true;
+                self.step = Step::Done;
+            }
             d if d.starts_with("update") => self.demo_update(d),
             "done" => self.step = Step::Done,
             "addapps-done" => {
@@ -530,8 +544,9 @@ impl Installer {
                 self.error = Some((h, b));
             }
             CopyMsg::Done => {
-                log::line("copy done, ejected");
-                log::send("copy done", false);
+                let what = if self.unlock_mode { "exam unlock" } else { "copy" };
+                log::line(&format!("{what} done, ejected"));
+                log::send(&format!("{what} done"), false);
                 self.copying = false;
                 self.copy_rx = None;
                 self.step = Step::Done;
@@ -713,6 +728,22 @@ impl Installer {
         cx.notify();
     }
 
+    /// Unlock Exam Mode: CASIO's own exit. The calc is in USB Flash / Unlock Exam Mode; a file is written and
+    /// read back, then removed, and the drive ejected: the calc restarts out of Exam Mode.
+    fn start_unlock(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        log::line("pressed Unlock Exam Mode");
+        self.unlock_mode = true;
+        self.apps_only = false;
+        self.up_mode = false;
+        self.error = None;
+        self.progress = 0.0;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || unlock_job(tx));
+        self.copy_rx = Some(rx);
+        self.copying = true;
+        cx.notify();
+    }
+
     /// Why the apps can't be picked on this calc, in one line. None: they can.
     fn blocked(&self) -> Option<&'static str> {
         if self.apps_only {
@@ -765,6 +796,9 @@ impl Installer {
             self.step = Step::Connect;
             self.apps_only = false;
             self.up_mode = false;
+        }
+        if self.step == Step::Connect {
+            self.unlock_mode = false;
         }
         cx.notify();
     }
@@ -1058,6 +1092,63 @@ fn no_space(need: u64, free: u64) -> CopyMsg {
     )
 }
 
+/// Unlock Exam Mode, on its own thread: find the drive, write a small file and read it back from the calc
+/// (remount), remove it, eject and power off. CASIO's exit: "copy or delete any file, then end the connection".
+fn unlock_job(tx: std::sync::mpsc::Sender<CopyMsg>) {
+    use std::io::Write;
+    const AGAIN: &str = "Unplug the cable, plug it back in, choose USB Flash / Unlock Exam Mode on the calculator, and press Unlock Exam Mode.";
+    let fail = |h: &str, e: String| {
+        log::line(&format!("unlock: FAILED: {h} ({e})"));
+        let _ = tx.send(CopyMsg::Failed(h.into(), format!("{AGAIN} ({e})"), false));
+    };
+    let t0 = std::time::Instant::now();
+    let ms = || t0.elapsed().as_millis();
+    log::line("unlock: pressed Unlock Exam Mode, waiting for the calc's drive (up to 20 s)");
+    let mut drive = None;
+    for _ in 0..40 {
+        if let Some(d) = storage::find() {
+            drive = Some(d);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let Some(drive) = drive else { return fail("The calculator's storage didn't show up.", "no drive".into()) };
+    log::line(&format!("unlock: drive {drive:?} after {} ms", ms()));
+    let root = match storage::mount(&drive) {
+        Ok(r) => r,
+        Err(e) => return fail("Couldn't open the calculator's storage.", e.to_string()),
+    };
+    log::line(&format!("unlock: mounted at {} after {} ms, {} bytes free", root.display(), ms(), storage::free(&root)));
+    const NAME: &str = "EXAMUNLK.TXT";
+    const DATA: &[u8] = b"Casio Unlocked: Exam Mode unlock\r\n";
+    let wrote = (|| -> anyhow::Result<()> {
+        let mut f = std::fs::File::create(root.join(NAME))?;
+        f.write_all(DATA)?;
+        f.sync_all()?;
+        drop(f);
+        storage::sync_dir(&root);
+        log::line(&format!("unlock: wrote and synced {NAME} ({} bytes) at {} ms", DATA.len(), ms()));
+        let back = storage::reread(&drive)?;
+        anyhow::ensure!(std::fs::read(back.join(NAME))? == DATA, "the file didn't read back the same");
+        log::line(&format!("unlock: remounted at {}, {NAME} reads back the same at {} ms", back.display(), ms()));
+        std::fs::remove_file(back.join(NAME))?;
+        storage::sync_dir(&back);
+        log::line(&format!("unlock: deleted {NAME} and synced at {} ms", ms()));
+        Ok(())
+    })();
+    if let Err(e) = wrote {
+        return fail("Couldn't write to the calculator.", e.to_string());
+    }
+    let _ = tx.send(CopyMsg::Progress(1, 1));
+    let _ = tx.send(CopyMsg::Ejecting);
+    log::line("unlock: ejecting");
+    if let Err(e) = storage::eject(&drive) {
+        return fail("Couldn't eject.", e.to_string());
+    }
+    log::line(&format!("unlock: ejected at {} ms; the calc should restart out of Exam Mode now", ms()));
+    let _ = tx.send(CopyMsg::Done);
+}
+
 /// Mount, check space, copy, eject, power off. Runs on its own thread.
 fn copy_job(drive: Drive, plan: Vec<(&'static str, &'static str)>, eject_only: bool, tx: std::sync::mpsc::Sender<CopyMsg>) {
     let fail = |h: &str, b: String, eject_only: bool| {
@@ -1143,6 +1234,13 @@ impl Installer {
             return (h.clone(), b.clone(), None);
         }
         let none = None;
+        if self.unlock_mode && self.copying {
+            return (
+                "Unlocking Exam Mode.".into(),
+                "Writing to the calculator, then ejecting it. Keep the cable in.".into(),
+                Some(self.progress),
+            );
+        }
         match self.step {
             Step::Connect => match &self.usb {
                 Usb::None => (
@@ -1152,7 +1250,7 @@ impl Installer {
                 ),
                 Usb::Storage => (
                     "USB Flash mode.".into(),
-                    "Press Add apps or Update CG100+. To jailbreak or restore, unplug the cable, plug it back in, and choose OS Update.".into(),
+                    "Press Add apps or Update CG100+. In Exam Mode, choose USB Flash / Unlock Exam Mode and press Unlock Exam Mode. To jailbreak or restore, unplug the cable, plug it back in, and choose OS Update.".into(),
                     none,
                 ),
                 Usb::Link => (
@@ -1251,6 +1349,11 @@ impl Installer {
                     "Unplug the cable. SETTINGS, System, Version should show {}. {RESTORE_NOTE}",
                     self.kit.map_or("02.xx", |k| k.os_label())
                 ),
+                none,
+            ),
+            Step::Done if self.unlock_mode => (
+                "Exam Mode unlock sent.".into(),
+                "The calculator restarts and leaves Exam Mode. If its Exam Mode light still flashes, plug it in again, choose USB Flash / Unlock Exam Mode, and press Unlock Exam Mode once more.".into(),
                 none,
             ),
             Step::Done if self.apps_only => (
@@ -1506,7 +1609,9 @@ impl Render for Installer {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (headline, body, bar) = self.screen();
 
-        let shown: &[(Step, &str)] = if self.up_mode && self.step != Step::Connect {
+        let shown: &[(Step, &str)] = if self.unlock_mode {
+            &[(Step::Connect, "Connect"), (Step::Done, "Done")]
+        } else if self.up_mode && self.step != Step::Connect {
             &[(Step::Connect, "Connect"), (Step::Update, "Update"), (Step::Done, "Done")]
         } else if self.apps_only && self.step != Step::Connect {
             &[(Step::Connect, "Connect"), (Step::Apps, "Apps"), (Step::Done, "Done")]
@@ -1537,7 +1642,7 @@ impl Render for Installer {
             (self.step == Step::Update && self.error.is_none() && !self.copying && self.up_rx.is_none()).then(|| self.update_lines());
 
         // First screen: what each action does, in plain words.
-        let choices = (self.step == Step::Connect && self.error.is_none()).then(|| {
+        let choices = (self.step == Step::Connect && self.error.is_none() && !self.copying).then(|| {
             let row = |name: &'static str, what: String| {
                 div()
                     .flex()
@@ -1555,6 +1660,10 @@ impl Render for Installer {
                 .child(row("Jailbreak", "Installs the add-in menu. Open it with HOME, then TOOLS.".into()))
                 .child(row("Restore stock OS", restore_line()))
                 .child(row("Add apps", "Copies games and apps to a calculator that's already jailbroken. Choose USB Flash for this.".into()))
+                .child(row(
+                    "Unlock Exam Mode",
+                    "Takes the calculator out of CASIO's Exam Mode, the official way over the cable. Choose USB Flash / Unlock Exam Mode for this.".into(),
+                ))
                 .child(row(
                     "Update CG100+",
                     format!(
@@ -1583,6 +1692,7 @@ impl Render for Installer {
                 Step::Update if self.eject_only => Some(button("eject", "Eject").on_click(cx.listener(Self::start_update))),
                 // Back to the Update screen, which now says which route is left.
                 Step::Update => Some(button("ok", "OK").on_click(cx.listener(Self::dismiss))),
+                Step::Connect if self.unlock_mode => Some(button("ok", "OK").on_click(cx.listener(Self::reset))),
                 _ => None,
             }
         } else {
@@ -1595,6 +1705,7 @@ impl Render for Installer {
                     let restore = button_outline("restore", Action::Restore.label());
                     let add = button_outline("addapps", "Add apps");
                     let upd = button_outline("update", "Update CG100+");
+                    let unl = button_outline("unlock", "Unlock Exam Mode");
                     let upd_lit = free && matches!(self.usb, Usb::Storage | Usb::Link);
                     let jb = button("jailbreak", Action::Jailbreak.label());
                     Some(
@@ -1602,7 +1713,14 @@ impl Render for Installer {
                             .id("actions")
                             .flex()
                             .gap(px(12.))
-                            .child(if update { restore.on_click(cx.listener(Self::start_restore)) } else { dim(restore) })
+                            // USB Flash mode: Restore can't run there, so its place holds Unlock Exam Mode.
+                            .child(if flash {
+                                unl.on_click(cx.listener(Self::start_unlock))
+                            } else if update {
+                                restore.on_click(cx.listener(Self::start_restore))
+                            } else {
+                                dim(restore)
+                            })
                             .child(if flash { add.on_click(cx.listener(Self::start_add_apps)) } else { dim(add) })
                             .child(if upd_lit { upd.on_click(cx.listener(Self::start_update_screen)) } else { dim(upd) })
                             .child(if update { jb.on_click(cx.listener(Self::start_jailbreak)) } else { dim(jb) }),
