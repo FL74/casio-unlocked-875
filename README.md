@@ -82,6 +82,13 @@ Ces outils servent à **copier des jeux et des apps** sur la calculatrice (mode 
 l'OS et ne font pas le jailbreak : ils marchent aussi sur une calculatrice déjà jailbreakée avec l'application
 officielle.
 
+**Linux seulement.** `install.sh`, `casio` et `copy-to-calc.sh` sont des scripts **shell** (fichiers `.sh`,
+lancés par `bash`) : c'est le langage de commandes du terminal Linux. Ils ne marchent que sous Linux, parce
+qu'ils utilisent des choses propres à Linux : `/sys/block` pour reconnaître la calculatrice et régler la taille
+des transferts, `mount` pour l'ouvrir, `pkexec`/`sudo` pour les droits administrateur, `~/.bashrc` pour la
+commande `casio`. Ils ne marchent pas sous Windows ni sous macOS. Sous Windows, ils ne sont de toute façon pas
+nécessaires : Windows ouvre la calculatrice tout seul, et l'application officielle copie le menu et les apps.
+
 **Pourquoi ils existent.** Sur certains PC Linux, la calculatrice branchée en Flash USB ne s'ouvre pas toute seule
 (« not a mountable filesystem »), puis se déconnecte au bout d'environ 30 secondes. La cause : son stockage
 renvoie des erreurs quand Linux lui envoie de gros morceaux de données d'un coup (jusqu'à 120 Ko). La toute
