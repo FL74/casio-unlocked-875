@@ -12,7 +12,7 @@ Windows 10 or 11 (64-bit): unzip casio-unlocked-windows.zip, run casio-unlocked.
 Updates: when a newer version is out, the first screen offers it. Nothing changes unless you press Update.
 To undo a jailbreak: run it again, choose OS Update on the calculator, and press Restore stock OS.
 Check the files: sha256sum -c SHA256SUMS (Linux), or certutil -hashfile casio-unlocked-windows.zip SHA256 (Windows).
-The app sends its log (casio-unlocked.log, next to the app) to the Casio Unlocked team after each step and when you close it,
-  so we can fix failures. It holds the steps, errors and the calculator's USB ID; your user name is taken out of paths.
-  If it can't send (no internet), post casio-unlocked.log in the Casio Unlocked Discord.
-Source (LGPL-3.0-or-later): https://github.com/PointOfPressure/casio-unlocked   Downloads: https://casio-unlocked.pages.dev/
+The app writes its log (casio-unlocked.log, next to the app). This build sends it nowhere; attach it to an issue
+  if something fails.
+Unofficial fork (LGPL-3.0-or-later): https://github.com/FL74/casio-unlocked-875
+  Original project: https://github.com/PointOfPressure/casio-unlocked

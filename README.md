@@ -1,138 +1,95 @@
-# Casio Unlocked installer
+# Casio Unlocked pour la 875 en OS 02.20
 
-> **Modified version (fork), 9 Dec 2026.** Unofficial fork of
-> [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.12: adds model 875 on
-> OS 02.20.2202 and Linux tools to copy files to the calculator. Not made or checked by the original authors; the
-> downloads and Discord below are theirs, for their official version. Same licence (LGPL-3.0-or-later).
+> **Version modifiée, non officielle (fork), 9 décembre 2026**, de
+> [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.12, par FL74.
+> Elle n'est ni faite ni vérifiée par les auteurs d'origine. Même licence : LGPL-3.0-or-later.
 
-[![Discord](https://img.shields.io/badge/Discord-Join%20Casio%20Unlocked-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RHapgDBtj7)
-[![Download](https://img.shields.io/badge/Download-casio--unlocked.pages.dev-ff1a08?style=for-the-badge)](https://casio-unlocked.pages.dev/)
+Casio Unlocked est l'application qui jailbreake la CASIO fx-CG100 / Graph Math+ : elle installe l'OS de CASIO avec
+un menu d'add-ins (HOME, puis TOOLS), puis copie des apps et des jeux (CG100+, DOOM, émulateurs…). Le projet
+d'origine est de l'équipe Casio Unlocked : tout le mérite du jailbreak leur revient.
 
-**Help, bug reports and new apps: [join the Discord](https://discord.gg/RHapgDBtj7)** or the
-[Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
+## Ce que cette version ajoute
 
-The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+. One Rust binary per platform (Windows 10/11
-x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It has four jobs:
+**1. Le modèle 875 déjà passé en OS 02.20.2202.** L'application officielle le refuse (« Model 875 on 02.20.2202
+isn't supported yet ») : elle n'accepte la 875 qu'en 02.00. Ici, une 875 en 02.20.2202 reste en 02.20 (pas de
+retour en 02.00) et reçoit l'OS 02.20 de CASIO avec le menu.
 
-- **Jailbreak**: writes CASIO's OS with the add-in menu hook over CASIO's own OS Update protocol, then copies the
-  add-in menu and the apps you tick in USB Flash mode. Open the
-  menu on the calculator with HOME, then TOOLS.
-- **Restore stock OS**: writes CASIO's unmodified OS back. Files on the calculator stay.
-- **Add apps**: copies games and apps to a calculator that's already jailbroken, without writing the OS.
-- **Update CG100+**: replaces CG100+ with the version inside the app (in USB Flash mode, or on Linux over
-  CG100+'s own USB link while it runs).
+Pourquoi c'est le bon OS :
+- La mise à jour officielle 2.20 de CASIO (« fx-CG100 GRAPH MATH+ fx-1AU GRAPH OS Ver.2.20 Update ») contient
+  **une seule image de l'OS pour tous les modèles**, marquée 875. Sa taille et son CRC-32 sont exactement ceux de
+  l'image utilisée ici. Le programme d'écriture de CASIO (le flasher) correspond aussi.
+- Le « .2202 » n'est pas dans l'OS : c'est la marque des Graph Math+ (une Graph Math+ neuve affiche 01.00.2202).
+- La zone du numéro de modèle n'est pas couverte par la somme de contrôle de CASIO, et l'application y recopie de
+  toute façon l'identifiant de la calculatrice avant d'écrire, comme le fait l'outil de CASIO.
+- Toutes les vérifications de l'application d'origine sont gardées (SHA-256 de chaque fichier, somme de contrôle
+  CASIO, modèle), avec de nouveaux tests sur la calculatrice simulée.
 
-If a flash stops before anything is written (on Windows usually error 55, a calculator still settling on USB),
-the app waits and tries again by itself, up to 3 more times. It never retries once the write has started.
+**2. Des outils pour copier des fichiers sur la calculatrice sous Linux**, quand le PC ne l'ouvre pas tout seul.
+Le stockage de la calculatrice renvoie des erreurs sur les gros transferts USB, ce qui empêche Linux de l'ouvrir
+et la fait se déconnecter au bout de 30 secondes. Ces outils l'ouvrent tout de suite, en petits transferts
+(16 Ko), copient, relisent chaque fichier pour vérifier, puis la ferment proprement :
+- `tools/calc-drop.py` : une petite fenêtre où on glisse ses jeux (.gb, .gbc, .nes) et apps (.g3a).
+- `tools/copy-to-calc.sh` : la même chose en ligne de commande (`--mount` / `--unmount` pour l'ouvrir à la main).
 
-**Supported:** model 876 on any OS version, and model 875 on 02.00.0202 or 02.00.2202. Model 875 on 02.20.2202 is
-accepted too: it stays on 02.20 and gets CASIO's own 02.20 image with the hook (same size and CRC-32 as the image
-in CASIO's official 2.20 updater). Jailbreak run on one real 875 on 02.20.2202 (8 Dec 2026): the OS starts, the
-menu opens, CG100+ and DOOM run. Restore stock OS has not been run on one yet. Other models and versions are
-refused before anything is written. Apps are off on model 875 until they've been tested on one.
+## Ce qui a été testé sur une vraie calculatrice
 
-**Downloads** (ready to run, with everything inside): https://casio-unlocked.pages.dev/
+Une seule calculatrice : fx-CG100 / Graph Math+ modèle 875, OS 02.20.2202, sous Linux, le 8 décembre 2026.
 
-- Windows: https://casio-unlocked.pages.dev/dl/casio-unlocked-windows.zip
-- Linux: https://casio-unlocked.pages.dev/dl/casio-unlocked-linux-x86_64.tar.xz
+- ✔ Essai à blanc (`dryrun`) : bonne image choisie, toutes les vérifications passent, rien n'est écrit.
+- ✔ Jailbreak : écrit et validé par la calculatrice. L'OS démarre et calcule normalement.
+- ✔ HOME puis TOOLS ouvre le menu des add-ins. CG100+ et DOOM fonctionnent.
+- ✗ **Pas testé** : « Restore stock OS » (retour à l'OS d'origine) sur ce modèle, Windows, et toute autre 875
+  en 02.20.
 
-Each GitHub release here holds only `latest.json`, which the app reads on start to offer a newer version
-(the builds themselves are on the site above).
+Si tu l'essaies sur ta calculatrice, ouvre une « issue » ici pour dire ce qui a marché ou pas.
 
-Related repositories:
+## L'utiliser
 
-- [CG100+](https://github.com/PointOfPressure/cg100-plus): CASIO's OS rebuilt as an add-in, with exact answers
-  and worked steps. The installer offers it first.
-- [cg100-sdk](https://github.com/PointOfPressure/cg100-sdk): write your own add-ins, with a prebuilt toolchain.
+Il n'y a pas de téléchargement prêt à l'emploi : l'application contient l'OS de CASIO, qui ne peut pas être
+publié ici. Il faut la compiler, sous Linux :
 
-## The payload is not in this repository
+1. Installer Rust (https://rustup.rs) et les bibliothèques de GPUI (xkbcommon, wayland, vulkan, fontconfig,
+   freetype).
+2. Télécharger la version Linux **officielle** de Casio Unlocked depuis le site de ses auteurs et la décompresser.
+   Elle contient les fichiers de CASIO et les apps, que l'outil suivant récupère et vérifie :
+   ```sh
+   python3 -I tools/payload-from-release.py casio-unlocked-linux-x86_64/casio-unlocked
+   ```
+   Ces fichiers restent sur ton PC (dossier `payload/`) : ne les publie jamais.
+3. Compiler, puis lancer le test sur la calculatrice simulée :
+   ```sh
+   cargo build --release
+   target/release/casio-unlocked selftest
+   ```
+4. Calculatrice chargée, branchée, en mode **OS Update** : d'abord un essai à blanc, qui n'écrit rien :
+   ```sh
+   sudo target/release/casio-unlocked dryrun
+   ```
+   Puis l'application : `CU_NO_UPDATE=1 target/release/casio-unlocked`, bouton **Jailbreak**, environ
+   3 minutes sans toucher au câble. (`CU_NO_UPDATE=1` évite qu'elle se remplace par la version officielle.)
+5. Ensuite, en mode **Flash USB**, copier le menu et les apps (l'application le propose, ou avec les outils
+   ci-dessus).
 
-The app carries its files inside the binary, in `payload/`: CASIO's OS images (with and without the hook),
-CASIO's flasher, the add-in menu, and the apps it offers (CG100+, CGDoom with the DOOM shareware WAD, Bad Apple
-and others, each under its own authors' terms). None of that is ours to publish as source, so **`payload/` is
-left out here**.
+Sans le dossier `payload/`, `tools/stub-payload.sh` permet de compiler pour vérifier le code, mais cette
+version ne peut rien écrire.
 
-To compile without it (CI, code checks, pull requests), `tools/stub-payload.sh` writes empty payload files. That
-build can't flash or copy anything: every file fails its SHA-256 check.
+## Attention
 
-For a local working build without `ref/`, `tools/payload-from-release.py` rebuilds `payload/` from a
-released Linux binary: it keeps only the files whose SHA-256 is in that binary's own list. For your own use only;
-never publish `payload/`.
+- Tu fais ça à tes risques. Un jailbreak raté peut obliger à réinstaller l'OS avec l'outil officiel de CASIO
+  (Windows ou Mac) : sur l'écran « OS ERROR », appuyer sur RESET au dos, puis lancer la mise à jour de CASIO.
+- Pendant l'écriture (environ 3 minutes), ne débranche pas le câble.
+- Pour un examen, c'est à toi de remettre l'OS d'origine avant.
+- Les apps sont désactivées par défaut sur la 875 dans l'application, comme dans l'officielle.
 
-For a working build, put the inputs under `ref/` at the paths `tools/pack-payload.sh` names (the OS images, the
-flasher, `mpm.bin`, the `.g3a` apps and their data files) and run:
+## Pour les développeurs
 
-```sh
-tools/pack-payload.sh      # writes payload/*.zst, payload/SHA256SUMS, payload/SIZES, payload/CGOS.info
-```
+Ce que ce fork change, en bref : `src/payload.rs` (le kit `M875Os220`, la règle 875 + 02.20.2202 et deux images
+dérivées d'un patch de 18 octets), `src/job.rs` et `src/ui.rs` (pour distinguer les deux kits 875),
+`src/selftest.rs` (les nouveaux tests), `tools/pack-payload.sh`, et les nouveaux outils dans `tools/`. Le reste
+est celui du projet d'origine : voir son
+[README](https://github.com/PointOfPressure/casio-unlocked/blob/main/README.md) et `AGENTS.md`.
 
-The app checks every file it unpacks against `payload/SHA256SUMS` and refuses on any mismatch, and its
-selftest checks each OS image's CASIO checksum, so a wrong file can't be written to a calculator.
-
-## Building
-
-Rust (edition 2024), plus on Linux the usual GPUI libraries (xkbcommon, wayland, vulkan, fontconfig,
-freetype). The Windows exe cross-builds from Linux with mingw:
-
-```sh
-cargo build --release                                   # Linux
-CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
-  cargo build --release --target x86_64-pc-windows-gnu  # Windows exe
-target/release/casio-unlocked selftest                  # offline: mock calculator, no device needed
-tools/make-dist.sh                                      # both builds, both selftests (wine), dist/
-```
-
-`vendor/gpui` is gpui 0.2.2 with one change: its Windows shaders are compiled at run time (D3DCompile), so the
-exe builds without fxc.exe. `vendor/xattr` fixes a libc constant. Both keep their own licences (Apache-2.0,
-MIT).
-
-Optional build-time settings (environment):
-
-- `CU_LOG_HOOK`: a URL the app posts its log to after each step, so failures can be fixed. Unset: it sends
-  nothing. Not in this repository.
-
-At run time, `CU_NO_UPDATE=1` turns off the update check.
-
-## Layout
-
-- `src/main.rs`: start-up, the `selftest` command, the root helper on Linux.
-- `src/proto.rs`: CASIO's OS Update protocol (packets, sequence, a mock calculator for the selftest).
-- `src/device.rs`, `src/job.rs`: the flash job and its retries; Linux runs it as root through pkexec, over SG_IO
-  (`src/sg.rs`); Windows over SCSI pass-through (`src/spt.rs`).
-- `src/payload.rs`: the packed files, their SHA-256 check, which OS image fits which model, the app list.
-- `src/storage.rs`, `src/storage_win.rs`, `src/apps.rs`: USB Flash mode: the drive, free space, copy, eject.
-- `src/link.rs`, `src/usbfs.rs`, `src/lz.rs`: Update CG100+ over CG100+'s own USB link (Linux).
-- `src/update.rs`: the app's own update (`latest.json`, SHA-256 check, swap, restart).
-- `src/selftest.rs`: every job against the mock calculator, plus the OS images' CASIO checksums.
-- `src/ui.rs`: the window. `src/log.rs`: `casio-unlocked.log`.
-- `tools/`: `make-dist.sh` (both builds and selftests), `pack-payload.sh`, `stub-payload.sh`, `mkpatch.py` (the
-  stock-OS patch), `release.sh`, `export-public.sh` (how this repo is made from the private tree),
-  `payload-from-release.py` (local `payload/` from a released binary).
-- `tools/copy-to-calc.sh`, `tools/calc-drop.py` (+ `calc-drop-root.sh`): copy add-ins and games to the
-  calculator in USB Flash mode on Linux PCs that don't mount it by themselves (see below).
-
-## Copying files on Linux without the app
-
-Some calculators and Linux PCs don't mount the drive on their own: the calculator's storage answers errors to
-large USB transfers, the first read fails, and it drops off USB after about 30 s. These tools mount it at once with
-small transfers (16 KiB), copy, read each file back from the drive, and unmount:
-
-```sh
-tools/copy-to-calc.sh ref/apps/CGOS.g3a        # copy files (asks for your password, then: plug in, USB Flash)
-tools/copy-to-calc.sh --mount                  # mount at /mnt/casio and leave it there
-tools/copy-to-calc.sh --unmount                # before unplugging
-python3 tools/calc-drop.py                     # a small window: drop .g3a / .gb / .gbc / .nes files on it
-```
-
-`calc-drop.py` needs GTK 3 for Python (`python-gobject`); it gives games short names (`monjeu.gbc`) and asks for
-the password once per copy (pkexec).
-
-## Contributing
-
-Read `AGENTS.md` first. This repo is exported from a private tree that holds the payload, so pull requests are
-ported over by hand: keep each one small and about one thing, and say what was run on a real calculator.
-
-## Credits
+## Crédits (du projet d'origine)
 
 This would not exist without [Planète Casio](https://www.planet-casio.com/Fr/).
 
@@ -150,11 +107,8 @@ Planète Casio.
 
 ## Licence
 
-LGPL-3.0-or-later: see `LICENSE` (the GNU Lesser General Public License v3) and `COPYING` (the GNU General
-Public License v3 it builds on). The payload files are not covered by it.
+LGPL-3.0-or-later : voir `LICENSE` (GNU Lesser General Public License v3) et `COPYING` (la GNU General Public
+License v3 sur laquelle elle s'appuie). Les fichiers de CASIO et les apps (`payload/`) ne sont pas couverts par
+cette licence et ne sont pas dans ce dépôt.
 
-Not affiliated with CASIO. Jailbreaking can leave a calculator needing a reflash; use at your own risk.
-If you have an exam, it's your responsibility to remove the jailbreak with Restore stock OS first.
-
-Questions or a failed flash? Ask in the [Discord](https://discord.gg/RHapgDBtj7). The downloads send their log to us
-after each step by themselves, so there's no need to post it.
+Sans lien avec CASIO. Projet d'origine : [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked).

@@ -58,5 +58,5 @@ CI (`.github/workflows/ci.yml`) builds with the stub payload on every push and P
 
 ## Where to ask
 
-Issues here, the [Casio Unlocked Discord](https://discord.gg/RHapgDBtj7), or the
-[Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
+Issues on this repository (FL74/casio-unlocked-875, an unofficial fork). For the official app, see the original
+project, [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked).
