@@ -1,0 +1,73 @@
+#!/bin/bash
+# casio : monte la calculatrice CASIO (fx-CG100 / Graph Math+) branchée en mode Flash USB, depuis n'importe où.
+#   casio            attend la calculatrice, la monte dans /mnt/casio et ouvre le dossier
+#   casio eject      la démonte proprement (à faire avant de débrancher)
+#   casio list       montre ce qu'il y a dessus (et la laisse montée)
+#   casio aide       cette aide
+# Son stockage renvoie des erreurs sur les gros transferts USB : on la monte tout de suite, en petits morceaux
+# (16 Ko), avant qu'elle ne se déconnecte (elle part au bout d'environ 30 s si personne ne l'ouvre).
+set -u
+MNT=/mnt/casio
+
+calc_part() { # affiche /dev/sdX1 de la calculatrice et règle les petits transferts ; rien si absente
+    for b in /sys/block/sd*; do
+        [ -r "$b/device/vendor" ] || continue
+        [ "$(tr -d ' ' < "$b/device/vendor")" = CASIO ] || continue
+        [ -b "/dev/$(basename "$b")1" ] || continue
+        echo 16 | sudo tee "$b/queue/max_sectors_kb" >/dev/null 2>&1
+        echo "/dev/$(basename "$b")1"
+        return 0
+    done
+    return 1
+}
+
+ouvrir() {
+    command -v dolphin >/dev/null && { (setsid dolphin "$MNT" >/dev/null 2>&1 &); return; }
+    command -v xdg-open >/dev/null && (setsid xdg-open "$MNT" >/dev/null 2>&1 &)
+}
+
+monter() {
+    if mountpoint -q "$MNT" && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
+        echo ">>> La calculatrice est déjà montée dans $MNT."
+        return 0
+    fi
+    sudo -v || exit 1
+    sudo umount -l "$MNT" 2>/dev/null
+    sudo mkdir -p "$MNT"
+    echo ">>> Branche la calculatrice et choisis « Flash USB » dessus… (Ctrl+C pour annuler)"
+    for _ in $(seq 1 600); do
+        if p=$(calc_part); then
+            # Linux l'a peut-être déjà montée ailleurs (Dolphin) : on la reprend ici.
+            other=$(awk -v d="$p" '$1 == d {print $2}' /proc/mounts | head -1)
+            [ -n "$other" ] && sudo umount "$other" 2>/dev/null
+            if sudo mount -t vfat -o "uid=$(id -u),gid=$(id -g),flush" "$p" "$MNT" 2>/dev/null; then
+                echo ">>> Montée dans $MNT ($(df -h --output=avail "$MNT" | tail -1 | tr -d ' ') libres)."
+                echo ">>> Avant de débrancher, tape : casio eject"
+                return 0
+            fi
+        fi
+        sleep 0.2
+    done
+    echo ">>> Pas de calculatrice vue en 2 minutes."
+    exit 1
+}
+
+case "${1:-}" in
+"")
+    monter && ouvrir ;;
+list|ls)
+    monter && ls -la "$MNT" ;;
+eject|demonter|démonter|off)
+    if ! mountpoint -q "$MNT"; then echo ">>> Rien n'est monté. Tu peux débrancher."; exit 0; fi
+    sync
+    for _ in $(seq 1 20); do sudo umount "$MNT" 2>/dev/null && break; sleep 0.5; done
+    if mountpoint -q "$MNT"; then
+        echo ">>> Encore utilisée par un programme : ferme la fenêtre Dolphin sur $MNT, puis retape : casio eject"
+        exit 1
+    fi
+    echo ">>> Démontée. Tu peux débrancher la calculatrice." ;;
+aide|help|-h|--help)
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' ;;
+*)
+    echo "Commande inconnue : $1"; sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

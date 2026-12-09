@@ -28,8 +28,11 @@ Pourquoi c'est le bon OS :
 Le stockage de la calculatrice renvoie des erreurs sur les gros transferts USB, ce qui empêche Linux de l'ouvrir
 et la fait se déconnecter au bout de 30 secondes. Ces outils l'ouvrent tout de suite, en petits transferts
 (16 Ko), copient, relisent chaque fichier pour vérifier, puis la ferment proprement :
-- `tools/calc-drop.py` : une petite fenêtre où on glisse ses jeux (.gb, .gbc, .nes) et apps (.g3a).
-- `tools/copy-to-calc.sh` : la même chose en ligne de commande (`--mount` / `--unmount` pour l'ouvrir à la main).
+- la commande `casio` : monte la calculatrice depuis n'importe quel terminal (`casio eject` pour la démonter) ;
+- la fenêtre **Casio Drop** (`tools/calc-drop.py`) : on y glisse ses jeux (.gb, .gbc, .nes) et apps (.g3a) ;
+- `tools/copy-to-calc.sh` : copier des fichiers en une commande.
+
+Elles s'installent avec `install.sh` : voir [Installer les outils Linux](#installer-les-outils-linux).
 
 ## Ce qui a été testé sur une vraie calculatrice
 
@@ -72,6 +75,52 @@ publié ici. Il faut la compiler, sous Linux :
 
 Sans le dossier `payload/`, `tools/stub-payload.sh` permet de compiler pour vérifier le code, mais cette
 version ne peut rien écrire.
+
+## Installer les outils Linux
+
+Ces outils servent à **copier des jeux et des apps** sur la calculatrice (mode Flash USB). Ils ne touchent pas à
+l'OS et ne font pas le jailbreak : ils marchent aussi sur une calculatrice déjà jailbreakée avec l'application
+officielle.
+
+**Pourquoi ils existent.** Sur certains PC Linux, la calculatrice branchée en Flash USB ne s'ouvre pas toute seule
+(« not a mountable filesystem »), puis se déconnecte au bout d'environ 30 secondes. La cause : son stockage
+renvoie des erreurs quand Linux lui envoie de gros morceaux de données d'un coup (jusqu'à 120 Ko). La toute
+première lecture échoue, Linux en conclut qu'il n'y a « pas de système de fichiers » et abandonne.
+
+**Comment ils règlent ça.** Dès que la calculatrice apparaît, ils demandent à Linux de lui parler en petits
+morceaux (16 Ko, réglage `max_sectors_kb`, seulement pour elle et seulement tant qu'elle est branchée), puis ils
+la montent eux-mêmes tout de suite, avant qu'elle ne se déconnecte. Pour copier, ils relisent chaque fichier
+depuis la calculatrice et le comparent à l'original, puis la démontent proprement. Le mot de passe est demandé
+parce que monter un disque demande les droits administrateur.
+
+**Installer** (depuis le dossier du projet, sans être administrateur) :
+```sh
+./install.sh
+```
+Le script :
+1. copie la commande `casio` dans `~/.local/bin` ;
+2. copie Casio Drop dans `~/.local/share/casio-unlocked` et l'ajoute au menu des applications ;
+3. ajoute `~/.local/bin` aux dossiers où le terminal cherche les commandes (une ligne marquée à la fin de
+   `~/.bashrc`, et de `~/.zshrc` s'il existe) ;
+4. vérifie ce qui manque (`sudo`, `pkexec`, `python3`, et `python-gobject` pour Casio Drop).
+
+Ouvre ensuite un **nouveau** terminal. Pour tout enlever : `./install.sh --uninstall`.
+
+Testé sur la vraie calculatrice : `tools/copy-to-calc.sh` (menu, CG100+, DOOM et Prizoop copiés et vérifiés).
+La commande `casio` et la dernière version de Casio Drop utilisent la même méthode mais n'ont pas encore été
+essayées calculatrice branchée ; `install.sh` a été testé dans un dossier personnel de test.
+
+**Utiliser :**
+- `casio` : tape ton mot de passe, branche la calculatrice en **Flash USB** ; elle est montée dans `/mnt/casio`
+  et le dossier s'ouvre. Glisse tes fichiers dedans.
+- `casio eject` : **avant de débrancher**. Attends « Tu peux débrancher ».
+- `casio list` : ce qu'il y a sur la calculatrice. `casio aide` : l'aide.
+- **Casio Drop** (menu des applications) : glisse tes fichiers dans la fenêtre, clique sur « Copier sur la
+  calculatrice », tape ton mot de passe, branche la calculatrice. Les jeux reçoivent un nom court
+  (`Mon Super Jeu (Europe).gbc` devient `monsuper.gbc`), car les émulateurs préfèrent des noms simples.
+
+Les jeux pour les émulateurs (Prizoop pour la Game Boy, NESizm pour la NES) ne sont pas fournis : utilise
+seulement des jeux que tu as le droit d'avoir (jeux libres « homebrew », copies de tes propres cartouches).
 
 ## Attention
 
