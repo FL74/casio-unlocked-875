@@ -76,6 +76,73 @@ publié ici. Il faut la compiler, sous Linux :
 Sans le dossier `payload/`, `tools/stub-payload.sh` permet de compiler pour vérifier le code, mais cette
 version ne peut rien écrire.
 
+## Ce que permet le jailbreak
+
+Le jailbreak ajoute un **menu d'add-ins** à la calculatrice : HOME, puis TOOLS. Ce menu lance des programmes
+`.g3a` (des « add-ins ») posés à la racine de la calculatrice en mode Flash USB. L'OS de CASIO, lui, continue de
+marcher normalement (calculs, graphes, Python…).
+
+Les apps fournies avec Casio Unlocked (dans la version officielle, donc dans ton `payload/` une fois récupéré) :
+
+| App | Ce que c'est | Fichiers à copier |
+|---|---|---|
+| **CG100+** | L'OS de CASIO refait en app, avec résultats exacts : calculs, équations, graphes… | `CGOS.g3a` |
+| **DOOM** | L'épisode gratuit (shareware) de DOOM. | `CGDoom.g3a` + `DOOM1.WAD` |
+| **Bad Apple** | Les 20 premières secondes de la vidéo Bad Apple!!. | `BadApple.g3a` + `BADAPPLE.BIN` |
+| **Prizoop** | Émulateur Game Boy et Game Boy Color (jeux non fournis). | `Prizoop.g3a` |
+| **NESizm** | Émulateur NES (jeux non fournis, noms courts). | `NESizm.g3a` |
+| **Abyss** | Quiz où la bonne réponse la plus rare gagne. | `Abyss.g3a` + `ABYSS.DAT` |
+| **Pips** | Roguelike de dés : combos, charmes, 8 niveaux. | `Pips.g3a` |
+| Duet *(bêta)* | Deux points qui tournent pour éviter des blocs. | `Duet.g3a` |
+| Maverick Bird *(bêta)* | Passer entre les murs, avec une épreuve tous les 6 murs. | `Maverick.g3a` |
+| Momento *(bêta)* | Plateformes, niveaux courts et difficiles. | `MOMENTO.g3a` |
+| DCGE *(bêta)* | Dumb Clicker Goto Edition : appuyer sur SHIFT, beaucoup. | `DCGE.g3a` |
+| ProtoMine *(bêta)* | Creuser vers la droite pour échapper à l'écran, et miner de l'or. | `ProtoMin.g3a` |
+
+*Bêta* : porté sur la CG100 mais jamais joué dessus par les auteurs. Sur une **875**, l'application officielle
+désactive toutes les apps, car aucune n'avait été testée sur l'ancien écran. Testé ici sur une 875 en 02.20 :
+**CG100+ et DOOM marchent**. Les autres sont à tes risques : si une app plante, appuie sur **RESET** au dos de la
+calculatrice. Elle redémarre normalement, et il suffit de supprimer l'app.
+
+Les autres add-ins `.g3a` faits pour la fx-CG100 / Graph Math+ (par exemple sur
+[Planète Casio](https://www.planet-casio.com/Fr/)) s'installent de la même façon. Ceux faits pour l'ancienne
+Graph 90+E / fx-CG50 ne marchent pas forcément.
+
+**Récupérer les fichiers des apps.** Après l'étape 2 de « L'utiliser » (`payload-from-release.py`), les apps sont
+compressées dans `payload/`. Pour en sortir une, par exemple CG100+ :
+```sh
+zstd -d payload/CGOS.g3a.zst -o CGOS.g3a
+```
+Puis copie-la sur la calculatrice avec `casio` ou Casio Drop (voir plus bas). La place est limitée (environ
+4,5 Mo) : toutes les apps ne tiennent pas en même temps.
+
+## Le Game Boy avec Prizoop
+
+Prizoop est un émulateur Game Boy / Game Boy Color de Tim Williamson (licence MIT), porté sur la CG100 par
+xamero. Il fait « semblant » d'être une Game Boy : il faut lui donner des **jeux** (des fichiers **ROM**, `.gb`
+ou `.gbc`), comme on met une cartouche dans la console.
+
+1. **Récupérer Prizoop** (depuis ton `payload/`) :
+   ```sh
+   zstd -d payload/Prizoop.g3a.zst -o Prizoop.g3a
+   ```
+2. **Trouver un jeu légal** : des jeux « homebrew » gratuits et libres (beaucoup sur itch.io, en cherchant
+   « Game Boy homebrew »), ou une copie de tes propres cartouches. Ne télécharge pas de copies de jeux du
+   commerce. Si le jeu est dans un `.zip`, décompresse-le pour garder le `.gb` ou `.gbc`.
+3. **Lui donner un nom court**, sans espaces ni accents : `monjeu.gbc` plutôt que `Mon Jeu (Europe) [!].gbc`.
+   Casio Drop le fait tout seul.
+4. **Copier Prizoop et le jeu à la racine de la calculatrice**, par exemple :
+   ```sh
+   tools/copy-to-calc.sh Prizoop.g3a ~/Downloads/monjeu.gbc
+   ```
+   ou glisse les deux fichiers dans Casio Drop, ou dans le dossier ouvert par `casio`. Prizoop cherche les jeux
+   (`.gb`, `.gbc`, `.gbz`) à la racine : ne les mets pas dans un sous-dossier.
+5. **Jouer** : débranche, HOME, puis TOOLS, puis **Prizoop**, et choisis le jeu dans sa liste. Le jeu
+   n'apparaît pas dans le menu TOOLS lui-même : c'est Prizoop qui le liste.
+
+Sur la 875 en 02.20, Prizoop a été copié mais pas encore joué. S'il plante ou que l'image s'affiche mal :
+RESET au dos, et ouvre une issue ici. NESizm (la NES) s'installe de la même façon, avec des jeux `.nes`.
+
 ## Installer les outils Linux
 
 Ces outils servent à **copier des jeux et des apps** sur la calculatrice (mode Flash USB). Ils ne touchent pas à
