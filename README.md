@@ -8,6 +8,11 @@ Casio Unlocked est l'application qui jailbreake la CASIO fx-CG100 / Graph Math+ 
 un menu d'add-ins (HOME, puis TOOLS), puis copie des apps et des jeux (CG100+, DOOM, émulateurs…). Le projet
 d'origine est de l'équipe Casio Unlocked : tout le mérite du jailbreak leur revient.
 
+> 🤖 **Pas à l'aise avec Linux ou la compilation ? Fais-toi guider par ton IA.** Ouvre
+> [**AIDE-IA.md**](AIDE-IA.md), copie tout le fichier et colle-le dans ton assistant IA (ChatGPT, Claude,
+> Gemini…), puis dis-lui ce que tu veux faire. Il contient toutes les étapes, les commandes, les erreurs connues et
+> les règles de sécurité de ce projet : ton IA pourra t'accompagner pas à pas, sous Linux comme sous Windows.
+
 ## Ce que cette version ajoute
 
 **1. Le modèle 875 déjà passé en OS 02.20.2202.** L'application officielle le refuse (« Model 875 on 02.20.2202
