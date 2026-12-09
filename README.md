@@ -1,5 +1,10 @@
 # Casio Unlocked installer
 
+> **Modified version (fork), 9 Dec 2026.** Unofficial fork of
+> [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.12: adds model 875 on
+> OS 02.20.2202 and Linux tools to copy files to the calculator. Not made or checked by the original authors; the
+> downloads and Discord below are theirs, for their official version. Same licence (LGPL-3.0-or-later).
+
 [![Discord](https://img.shields.io/badge/Discord-Join%20Casio%20Unlocked-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/RHapgDBtj7)
 [![Download](https://img.shields.io/badge/Download-casio--unlocked.pages.dev-ff1a08?style=for-the-badge)](https://casio-unlocked.pages.dev/)
 
@@ -20,8 +25,11 @@ x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It has four jo
 If a flash stops before anything is written (on Windows usually error 55, a calculator still settling on USB),
 the app waits and tries again by itself, up to 3 more times. It never retries once the write has started.
 
-**Supported:** model 876 on any OS version, and model 875 on 02.00.0202 or 02.00.2202. Other models and versions
-are refused before anything is written. Apps are off on model 875 until they've been tested on one.
+**Supported:** model 876 on any OS version, and model 875 on 02.00.0202 or 02.00.2202. Model 875 on 02.20.2202 is
+accepted too: it stays on 02.20 and gets CASIO's own 02.20 image with the hook (same size and CRC-32 as the image
+in CASIO's official 2.20 updater). Jailbreak run on one real 875 on 02.20.2202 (8 Dec 2026): the OS starts, the
+menu opens, CG100+ and DOOM run. Restore stock OS has not been run on one yet. Other models and versions are
+refused before anything is written. Apps are off on model 875 until they've been tested on one.
 
 **Downloads** (ready to run, with everything inside): https://casio-unlocked.pages.dev/
 
@@ -46,6 +54,10 @@ left out here**.
 
 To compile without it (CI, code checks, pull requests), `tools/stub-payload.sh` writes empty payload files. That
 build can't flash or copy anything: every file fails its SHA-256 check.
+
+For a local working build without `ref/`, `tools/payload-from-release.py` rebuilds `payload/` from a
+released Linux binary: it keeps only the files whose SHA-256 is in that binary's own list. For your own use only;
+never publish `payload/`.
 
 For a working build, put the inputs under `ref/` at the paths `tools/pack-payload.sh` names (the OS images, the
 flasher, `mpm.bin`, the `.g3a` apps and their data files) and run:
@@ -94,7 +106,26 @@ At run time, `CU_NO_UPDATE=1` turns off the update check.
 - `src/selftest.rs`: every job against the mock calculator, plus the OS images' CASIO checksums.
 - `src/ui.rs`: the window. `src/log.rs`: `casio-unlocked.log`.
 - `tools/`: `make-dist.sh` (both builds and selftests), `pack-payload.sh`, `stub-payload.sh`, `mkpatch.py` (the
-  stock-OS patch), `release.sh`, `export-public.sh` (how this repo is made from the private tree).
+  stock-OS patch), `release.sh`, `export-public.sh` (how this repo is made from the private tree),
+  `payload-from-release.py` (local `payload/` from a released binary).
+- `tools/copy-to-calc.sh`, `tools/calc-drop.py` (+ `calc-drop-root.sh`): copy add-ins and games to the
+  calculator in USB Flash mode on Linux PCs that don't mount it by themselves (see below).
+
+## Copying files on Linux without the app
+
+Some calculators and Linux PCs don't mount the drive on their own: the calculator's storage answers errors to
+large USB transfers, the first read fails, and it drops off USB after about 30 s. These tools mount it at once with
+small transfers (16 KiB), copy, read each file back from the drive, and unmount:
+
+```sh
+tools/copy-to-calc.sh ref/apps/CGOS.g3a        # copy files (asks for your password, then: plug in, USB Flash)
+tools/copy-to-calc.sh --mount                  # mount at /mnt/casio and leave it there
+tools/copy-to-calc.sh --unmount                # before unplugging
+python3 tools/calc-drop.py                     # a small window: drop .g3a / .gb / .gbc / .nes files on it
+```
+
+`calc-drop.py` needs GTK 3 for Python (`python-gobject`); it gives games short names (`monjeu.gbc`) and asks for
+the password once per copy (pkexec).
 
 ## Contributing
 

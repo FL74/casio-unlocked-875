@@ -479,7 +479,7 @@ impl Installer {
             Msg::Ev(Event::Version(v)) => self.version = Some(v),
             Msg::Ev(Event::Model(m)) => self.model = Some(m),
             Msg::Ev(Event::Image(i)) => {
-                self.kit = Some(if i.contains("875") { Kit::M875 } else { Kit::M876 });
+                self.kit = Some(Kit::from_image(&i).unwrap_or(Kit::M876));
             }
             Msg::Ev(Event::WriteStarted) => self.writing = true,
             Msg::Ev(Event::Progress(n, t)) => self.progress = n as f32 / t as f32,
