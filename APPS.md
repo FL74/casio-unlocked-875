@@ -88,8 +88,11 @@ Par : ZUN et Alstroemeria Records (musique), Anira (vidéo) ; lecteur : Casio Un
 ## Émulateurs
 
 Les jeux ne sont **pas** fournis : utilise seulement des jeux que tu as le droit d'avoir (jeux libres
-« homebrew », copies de tes propres cartouches). Mets-les à la **racine** de la calculatrice avec un **nom court**
-sans espaces (Casio Drop renomme tout seul).
+« homebrew », copies de tes propres cartouches). Mets-les à la **racine** de la calculatrice avec un **nom court** :
+**8 caractères maximum, seulement des minuscules et des chiffres**, puis `.gb`, `.gbc` ou `.nes`. Par exemple
+`mariodx.gbc`, pas `Super Mario Bros. Deluxe (USA, Europe).gbc` : avec un nom long, Prizoop peut montrer le jeu
+dans sa liste mais refuser de l'ouvrir. Casio Drop renomme tout seul ; sinon, F2 dans Dolphin. Pour copier tes
+propres cartouches, utilise un lecteur de cartouches USB (voir le [README](README.md#le-game-boy-avec-prizoop)).
 
 ### Prizoop — `Prizoop.g3a` (265 Ko)
 Émulateur **Game Boy et Game Boy Color** : il lit les jeux `.gb`, `.gbc` (et `.gbz`). Ouvre Prizoop, puis choisis

@@ -128,10 +128,23 @@ ou `.gbc`), comme on met une cartouche dans la console.
    zstd -d payload/Prizoop.g3a.zst -o Prizoop.g3a
    ```
 2. **Trouver un jeu légal** : des jeux « homebrew » gratuits et libres (beaucoup sur itch.io, en cherchant
-   « Game Boy homebrew »), ou une copie de tes propres cartouches. Ne télécharge pas de copies de jeux du
-   commerce. Si le jeu est dans un `.zip`, décompresse-le pour garder le `.gb` ou `.gbc`.
-3. **Lui donner un nom court**, sans espaces ni accents : `monjeu.gbc` plutôt que `Mon Jeu (Europe) [!].gbc`.
-   Casio Drop le fait tout seul.
+   « Game Boy homebrew »), ou une copie de tes propres cartouches. **Copier sa cartouche** se fait avec un lecteur de cartouches USB
+   (GBxCart RW, Epilogue GB Operator, Joey Jr…), qui crée le fichier depuis ta cartouche. Même si tu as la
+   cartouche, télécharger le jeu sur internet n'est pas légal (en France et dans l'UE). Si le jeu est dans un `.zip`, décompresse-le pour garder le `.gb` ou `.gbc`.
+3. **Le nom du jeu doit être court et simple**, sinon Prizoop peut le montrer dans sa liste mais **refuser de
+   l'ouvrir** (constaté sur la 875 avec un nom de 42 caractères) :
+   - **8 caractères maximum** avant l'extension ;
+   - seulement des **lettres minuscules et des chiffres** : pas d'espaces, de parenthèses, de crochets, de
+     points, d'accents ni de tirets ;
+   - l'extension reste `.gb` ou `.gbc` (`.nes` pour NESizm).
+
+   | ✔ Bon nom | ✘ Mauvais nom |
+   |---|---|
+   | `mariodx.gbc` | `Super Mario Bros. Deluxe (USA, Europe).gbc` |
+   | `mk4.gbc` | `Mortal Kombat 4 (USA, Europe) (SGB Enhanced).gbc` |
+   | `ucity.gbc` | `µCity v1.3.gbc` |
+
+   Pour renommer : dans Dolphin, sélectionne le fichier et appuie sur **F2**. Casio Drop le fait tout seul.
 4. **Copier Prizoop et le jeu à la racine de la calculatrice** : tape `casio`, branche la calculatrice en
    Flash USB, et glisse `Prizoop.g3a` et ton jeu dans la fenêtre de l'explorateur qui s'ouvre (ou dans
    Casio Drop). Puis `casio eject` avant de débrancher. Prizoop cherche les jeux (`.gb`, `.gbc`, `.gbz`) à la
