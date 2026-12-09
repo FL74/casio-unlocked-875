@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read this before changing anything here. It is for coding agents and for people; CLAUDE.md points here.
+Read this before changing anything here. It is for coding agents and for people.
 
 ## What this is
 
