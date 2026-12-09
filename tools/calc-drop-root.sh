@@ -1,6 +1,6 @@
 #!/bin/bash
 # Root part of Casio Drop (tools/calc-drop.py runs it through pkexec, one password per copy). Same method as
-# tools/copy-to-calc.sh, which works on this calculator: mount it ourselves as soon as it shows up, with small USB
+# the `casio` command, which works on this calculator: mount it ourselves as soon as it shows up, with small USB
 # transfers (its storage answers errors to big ones), copy, read each file back from the drive, unmount.
 #   calc-drop-root.sh copy STAGE_DIR   copies every file in STAGE_DIR to the calculator's root
 #   calc-drop-root.sh eject            unmounts a calculator left mounted at /mnt/casio

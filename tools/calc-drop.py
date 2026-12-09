@@ -2,7 +2,7 @@
 """Casio Drop: a small window to copy files (games, add-ins) to the calculator in USB Flash mode.
 
 Drop files on the window, press Copy, type the password once, plug the calculator in and choose USB Flash. The
-root helper (calc-drop-root.sh, the same method as copy-to-calc.sh) mounts it at once with small USB transfers,
+root helper (calc-drop-root.sh, the same method as the casio command) mounts it at once with small USB transfers,
 copies to the root, reads each file back from the drive and compares, then unmounts. It writes nothing but the
 files you dropped.
 

@@ -30,7 +30,6 @@ et la fait se déconnecter au bout de 30 secondes. Ces outils l'ouvrent tout de 
 (16 Ko), copient, relisent chaque fichier pour vérifier, puis la ferment proprement :
 - la commande `casio` : monte la calculatrice depuis n'importe quel terminal (`casio eject` pour la démonter) ;
 - la fenêtre **Casio Drop** (`tools/calc-drop.py`) : on y glisse ses jeux (.gb, .gbc, .nes) et apps (.g3a) ;
-- `tools/copy-to-calc.sh` : copier des fichiers en une commande.
 
 Elles s'installent avec `install.sh` : voir [Installer les outils Linux](#installer-les-outils-linux).
 
@@ -131,12 +130,10 @@ ou `.gbc`), comme on met une cartouche dans la console.
    commerce. Si le jeu est dans un `.zip`, décompresse-le pour garder le `.gb` ou `.gbc`.
 3. **Lui donner un nom court**, sans espaces ni accents : `monjeu.gbc` plutôt que `Mon Jeu (Europe) [!].gbc`.
    Casio Drop le fait tout seul.
-4. **Copier Prizoop et le jeu à la racine de la calculatrice**, par exemple :
-   ```sh
-   tools/copy-to-calc.sh Prizoop.g3a ~/Downloads/monjeu.gbc
-   ```
-   ou glisse les deux fichiers dans Casio Drop, ou dans le dossier ouvert par `casio`. Prizoop cherche les jeux
-   (`.gb`, `.gbc`, `.gbz`) à la racine : ne les mets pas dans un sous-dossier.
+4. **Copier Prizoop et le jeu à la racine de la calculatrice** : tape `casio`, branche la calculatrice en
+   Flash USB, et glisse `Prizoop.g3a` et ton jeu dans la fenêtre de l'explorateur qui s'ouvre (ou dans
+   Casio Drop). Puis `casio eject` avant de débrancher. Prizoop cherche les jeux (`.gb`, `.gbc`, `.gbz`) à la
+   racine : ne les mets pas dans un sous-dossier.
 5. **Jouer** : débranche, HOME, puis TOOLS, puis **Prizoop**, et choisis le jeu dans sa liste. Le jeu
    n'apparaît pas dans le menu TOOLS lui-même : c'est Prizoop qui le liste.
 
@@ -149,7 +146,7 @@ Ces outils servent à **copier des jeux et des apps** sur la calculatrice (mode 
 l'OS et ne font pas le jailbreak : ils marchent aussi sur une calculatrice déjà jailbreakée avec l'application
 officielle.
 
-**Linux seulement.** `install.sh`, `casio` et `copy-to-calc.sh` sont des scripts **shell** (fichiers `.sh`,
+**Linux seulement.** `install.sh` et `casio` sont des scripts **shell** (fichiers `.sh`,
 lancés par `bash`) : c'est le langage de commandes du terminal Linux. Ils ne marchent que sous Linux, parce
 qu'ils utilisent des choses propres à Linux : `/sys/block` pour reconnaître la calculatrice et régler la taille
 des transferts, `mount` pour l'ouvrir, `pkexec`/`sudo` pour les droits administrateur, `~/.bashrc` pour la
@@ -180,9 +177,9 @@ Le script :
 
 Ouvre ensuite un **nouveau** terminal. Pour tout enlever : `./install.sh --uninstall`.
 
-Testé sur la vraie calculatrice : `tools/copy-to-calc.sh` (menu, CG100+, DOOM et Prizoop copiés et vérifiés).
-La commande `casio` et la dernière version de Casio Drop utilisent la même méthode mais n'ont pas encore été
-essayées calculatrice branchée ; `install.sh` a été testé dans un dossier personnel de test.
+Testé sur la vraie calculatrice : la méthode (montage immédiat en petits transferts) avec un premier script, qui
+a copié et vérifié le menu, CG100+, DOOM et Prizoop. La commande `casio` et la dernière version de Casio Drop
+reprennent cette méthode mais n'ont pas encore été essayées calculatrice branchée ; `install.sh` a été testé dans un dossier personnel de test.
 
 **Utiliser :**
 - `casio` : tape ton mot de passe, branche la calculatrice en **Flash USB** ; elle est montée dans `/mnt/casio`
