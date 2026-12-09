@@ -48,12 +48,16 @@ Si tu l'essaies sur ta calculatrice, ouvre une « issue » ici pour dire ce qui 
 ## L'utiliser
 
 Il n'y a pas de téléchargement prêt à l'emploi : l'application contient l'OS de CASIO, qui ne peut pas être
-publié ici. Il faut la compiler, sous Linux :
+publié ici. Il faut la compiler soi-même. On la compile toujours depuis Linux, comme le projet d'origine ; pour
+Windows, voir [Sous Windows](#sous-windows) plus bas.
+
+### Sous Linux
 
 1. Installer Rust (https://rustup.rs) et les bibliothèques de GPUI (xkbcommon, wayland, vulkan, fontconfig,
    freetype).
-2. Télécharger la version Linux **officielle** de Casio Unlocked depuis le site de ses auteurs et la décompresser.
-   Elle contient les fichiers de CASIO et les apps, que l'outil suivant récupère et vérifie :
+2. Télécharger la version **officielle** de Casio Unlocked depuis le site de ses auteurs et la décompresser.
+   Elle contient les fichiers de CASIO et les apps, que l'outil suivant récupère et vérifie avec la liste
+   d'empreintes (SHA-256) du programme officiel (marche avec le programme Linux ou avec `casio-unlocked.exe`) :
    ```sh
    python3 -I tools/payload-from-release.py casio-unlocked-linux-x86_64/casio-unlocked
    ```
@@ -74,6 +78,39 @@ publié ici. Il faut la compiler, sous Linux :
 
 Sans le dossier `payload/`, `tools/stub-payload.sh` permet de compiler pour vérifier le code, mais cette
 version ne peut rien écrire.
+
+**Version officielle utilisée.** Le test sur la vraie calculatrice a été fait avec les fichiers de Casio
+Unlocked **0.5.12**. Le site officiel ne propose que la dernière version (0.5.13 depuis le 9 décembre 2026) : ses
+fichiers marchent aussi (récupérés, vérifiés, selftest réussi), mais son menu de jailbreak est plus récent et n'a
+pas encore été essayé sur une 875.
+
+### Sous Windows
+
+Comme pour l'application officielle, le programme Windows (`casio-unlocked.exe`) se **fabrique depuis Linux**,
+puis on le copie sur le PC Windows. Pas besoin d'un PC Linux : **WSL** (le Linux intégré à Windows 10/11, à
+installer avec `wsl --install` dans PowerShell) suffit.
+
+1. Dans Linux ou WSL (Ubuntu), installer Rust, MinGW (pour fabriquer un programme Windows) et la cible Windows :
+   ```sh
+   sudo apt install mingw-w64
+   rustup target add x86_64-pc-windows-gnu
+   ```
+2. Récupérer les fichiers de CASIO (étape 2 ci-dessus, avec la version officielle Linux ou Windows).
+3. Fabriquer le `.exe` :
+   ```sh
+   CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+     cargo build --release --target x86_64-pc-windows-gnu
+   ```
+   Le programme est dans `target/x86_64-pc-windows-gnu/release/casio-unlocked.exe`. Il contient l'OS de CASIO :
+   garde-le pour toi, ne le publie pas.
+4. Sous Windows : lancer `casio-unlocked.exe` et accepter la demande d'administrateur (il n'est pas signé : si
+   Windows affiche « Windows a protégé votre PC », cliquer sur Informations complémentaires, puis Exécuter
+   quand même). Calculatrice en mode **OS Update**, bouton **Jailbreak**. Pour les apps, en mode **Flash
+   USB** : Windows ouvre la calculatrice tout seul, l'application copie le menu et les apps.
+
+**État pour Windows :** la modification pour la 875 est dans la partie commune du code, la même pour Linux et
+Windows. GitHub vérifie à chaque mise à jour que le programme Windows se compile (onglet « Actions »). Mais il
+n'a **pas encore été essayé sur un vrai Windows avec une calculatrice** : si tu le fais, dis-le dans une issue.
 
 ## Ce que permet le jailbreak
 
