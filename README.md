@@ -81,6 +81,8 @@ Le jailbreak ajoute un **menu d'add-ins** à la calculatrice : HOME, puis TOOLS.
 `.g3a` (des « add-ins ») posés à la racine de la calculatrice en mode Flash USB. L'OS de CASIO, lui, continue de
 marcher normalement (calculs, graphes, Python…).
 
+**➜ Toutes les apps, expliquées une par une, avec leurs auteurs et comment les installer : [APPS.md](APPS.md).**
+
 Les apps fournies avec Casio Unlocked (dans la version officielle, donc dans ton `payload/` une fois récupéré) :
 
 | App | Ce que c'est | Fichiers à copier |
