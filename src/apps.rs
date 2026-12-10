@@ -1,6 +1,8 @@
 //! The Apps step without the window: what's on the drive, how much a selection needs, and the copy.
 //! Used by the UI and by the selftest (on a plain folder standing in for the drive).
 
+use crate::files::{self, Entry};
+use crate::layout::Layout;
 use crate::payload::{self, APPS, Menu};
 use crate::storage::{self, Copy};
 use std::fs;
@@ -15,6 +17,16 @@ pub struct Look {
     pub have: Vec<(&'static str, u64, bool)>,
     /// The payload the drive's mpm.bin equals, if any (menu-876.bin or menu-875.bin).
     pub menu_is: Option<&'static str>,
+    /// The drive's size and everything on it, for the steps that save the files and put them back.
+    pub total: u64,
+    pub files: Vec<Entry>,
+}
+
+/// The drive as those steps see it: its size, which gives the storage layout, and the list of files.
+pub fn look_files(root: &Path) -> anyhow::Result<Look> {
+    let total = storage::total(root);
+    anyhow::ensure!(total > 0, "its size can't be read");
+    Ok(Look { free: storage::free(root), menu: Menu::Ok, have: vec![], menu_is: None, total, files: files::scan(root)? })
 }
 
 /// Every drive name the Apps step may write.
@@ -38,10 +50,19 @@ pub fn look(root: &Path, free: u64) -> Look {
             && fs::read(root.join(name)).ok().zip(payload::get(name).ok()).is_some_and(|(a, b)| a == b);
         have.push((name, m.len(), same));
     }
-    Look { free, menu, have, menu_is }
+    Look { free, menu, have, menu_is, total: 0, files: vec![] }
 }
 
 impl Look {
+    pub fn layout(&self) -> Layout {
+        Layout::from_drive(self.total)
+    }
+    pub fn count(&self) -> usize {
+        self.files.iter().filter(|e| !e.dir).count()
+    }
+    pub fn used(&self) -> u64 {
+        files::need(&self.files)
+    }
     fn old(&self, name: &str) -> Option<(u64, bool)> {
         self.have.iter().find(|(n, _, _)| *n == name).map(|&(_, s, same)| (s, same))
     }

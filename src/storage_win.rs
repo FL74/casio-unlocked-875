@@ -128,6 +128,14 @@ pub fn free(root: &Path) -> u64 {
     avail
 }
 
+/// The volume's own size, which tells the storage layouts apart (layout::Layout::from_drive).
+pub fn total(root: &Path) -> u64 {
+    let w = wide(&root.to_string_lossy());
+    let mut total = 0u64;
+    unsafe { GetDiskFreeSpaceExW(w.as_ptr(), std::ptr::null_mut(), &mut total, std::ptr::null_mut()) };
+    total
+}
+
 pub fn sync_dir(_root: &Path) {}
 
 /// Flush, lock, dismount, eject, then ask Plug and Play to remove the device ("Safely Remove").

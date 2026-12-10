@@ -1,7 +1,7 @@
 //! Windows transport: CASIO's vendor SCSI commands C0/C1/C2 through IOCTL_SCSI_PASS_THROUGH_DIRECT
 //! on the calc's USBSTOR device. No driver install; needs the admin rights the manifest asks for.
 
-use crate::proto::{CHUNK, Fail, R, Transport};
+use crate::proto::{BACK_WITHIN, CHUNK, Fail, R, Transport};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -188,6 +188,7 @@ pub struct SptTransport {
     usb_id: String,
     buf: Box<Aligned>,
     next_ok: Instant,
+    back_within: Duration,
     /// How often a read asks the calc (C0) whether its reply is ready. The bootcode gets the official
     /// app's 400 ms: polling it every 20 ms is the one thing we did differently when a Windows PC got
     /// error 31 mid-upload twice in a row (1 Dec). The flasher, after the reconnect, keeps 20 ms:
@@ -235,7 +236,7 @@ impl SptTransport {
         })?;
         crate::log::line(&format!("opening {} ({usb_id}), products {pids:?}", String::from_utf16_lossy(&path).trim_end_matches('\0')));
         let h = open_path(&path)?;
-        Ok(SptTransport { h, usb_id, buf: Box::new(Aligned([0; CHUNK])), next_ok: Instant::now(), poll: POLL_BOOT })
+        Ok(SptTransport { h, usb_id, buf: Box::new(Aligned([0; CHUNK])), next_ok: Instant::now(), back_within: BACK_WITHIN, poll: POLL_BOOT })
     }
 
     /// One pass-through command, tried up to 3 more times if Windows fails the call itself (error 31 and
@@ -377,6 +378,22 @@ impl Transport for SptTransport {
         Ok(out)
     }
 
+    fn flasher_is_up(&mut self) {
+        self.poll = POLL_FLASHER;
+    }
+
+    fn set_back_within(&mut self, d: Duration) {
+        self.back_within = d;
+    }
+
+    fn write_blind(&mut self, data: &[u8]) -> R<()> {
+        if data.len() > CHUNK {
+            return Err(Fail::Proto(format!("{} bytes don't fit one transfer", data.len())));
+        }
+        self.buf.0[..data.len()].copy_from_slice(data);
+        self.scsi_once(Self::cdb(0xC2, data.len()), false, data.len())
+    }
+
     /// The official app waits for "removed" then "arrived" (WM_DEVICECHANGE). Same here, by polling.
     fn reconnect(&mut self) -> R<()> {
         self.close();
@@ -390,8 +407,8 @@ impl Transport for SptTransport {
             if let Some(f) = find_calc() {
                 break f;
             }
-            if t0.elapsed() > Duration::from_secs(120) {
-                return Err(Fail::Gone("calc did not come back on USB within 120 s".into()));
+            if t0.elapsed() > self.back_within {
+                return Err(Fail::Gone(format!("calc did not come back on USB within {} s", self.back_within.as_secs())));
             }
             sleep(Duration::from_millis(50));
         };

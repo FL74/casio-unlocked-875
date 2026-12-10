@@ -1,5 +1,10 @@
 Casio Unlocked 0.5, for the fx-CG100 / Graph Math+ (model 876; model 875 on 02.00.0202 or 02.00.2202).
 Jailbreak: installs the add-in menu (HOME, then TOOLS), then lets you pick apps: CG100+, DOOM, Bad Apple and beta games.
+Storage unlock (EXPERIMENTAL): a tick under Jailbreak, off by default. Makes the calculator's storage 15 MB instead of 4.7 MB.
+  Only for model 876 on 02.20. You plug in 3 times (USB Flash: your files are copied to this computer; OS Update: the OS is written;
+  USB Flash: your files are put back), about 15 to 20 minutes. A copy of your files stays in "Casio Unlocked" in your Documents.
+  It's barely tested: keep your own copy of your files. If it goes wrong, the calculator may not start until it's rescued.
+  A plain Jailbreak or Restore stock OS makes the storage 4.7 MB again, the same way: files off first, then back.
 Add apps: copies apps to a calculator that's already jailbroken. Choose USB Flash on the calculator. The OS isn't touched.
 Update CG100+: puts this app's CG100+ on the calculator and nothing else. Open CG100+ with the cable in (Linux) or choose USB Flash.
 Restore stock OS: puts Casio's own OS back, for exams. Your files stay; add-ins won't run until you jailbreak again.

@@ -34,7 +34,7 @@ fn open() -> Option<(PathBuf, std::fs::File)> {
 }
 
 /// UTC "YYYY-MM-DD HH:MM:SS.mmm".
-fn stamp() -> String {
+pub fn stamp() -> String {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let (s, ms) = (d.as_secs() as i64, d.subsec_millis());
     let (days, t) = (s.div_euclid(86400), s.rem_euclid(86400));
@@ -116,6 +116,12 @@ pub fn show() {
             let _ = std::process::Command::new("xdg-open").arg(d).spawn();
         }
     }
+}
+
+/// Opens a folder in the file manager.
+pub fn open_folder(p: &std::path::Path) {
+    let app = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let _ = std::process::Command::new(app).arg(p).spawn();
 }
 
 /// Paths carry the user's name (C:\\Users\\NAME, /home/NAME): swap the home folder for ~ and the name for <user>.

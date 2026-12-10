@@ -31,6 +31,7 @@ const FILES: &[(&str, &[u8])] = &[
     zst!("ProtoMin.g3a"),
     zst!("os-2.20-stock-876.bin.patch"),
     zst!("os-2.00-stock-875.bin.patch"),
+    zst!("os-2.20-cu-876-storage.bin.patch"),
 ];
 
 /// Files cut out of a built-in file: (name, container, offset). Length comes from SIZES. Both OS images
@@ -46,6 +47,9 @@ const SLICES: &[(&str, &str, usize)] = &[
 const DERIVED: &[(&str, &str, &str)] = &[
     ("os-2.20-stock-876.bin", "os-2.20-cu-876.bin", "os-2.20-stock-876.bin.patch"),
     ("os-2.00-stock-875.bin", "os-2.00-cu-875.bin", "os-2.00-stock-875.bin.patch"),
+    // The storage unlock: the jailbreak image with tools/make-storage-patch.py run on it (142 blocks, 119
+    // of them files). tools/prove-storage.py compares it with the image tested on a calculator.
+    ("os-2.20-cu-876-storage.bin", "os-2.20-cu-876.bin", "os-2.20-cu-876-storage.bin.patch"),
 ];
 
 const SUMS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/payload/SHA256SUMS"));
@@ -184,6 +188,10 @@ impl Kit {
             Kit::M876 => Some("os-2.20-stock-876.bin"),
             Kit::M875 => Some("os-2.00-stock-875.bin"),
         }
+    }
+    /// The jailbreak OS with 15 MB of storage. Only the 876's 02.20 has the patch.
+    pub fn storage_image(self) -> Option<&'static str> {
+        (self == Kit::M876).then_some("os-2.20-cu-876-storage.bin")
     }
     pub fn image_for(self, a: Action) -> Result<&'static str, String> {
         match a {

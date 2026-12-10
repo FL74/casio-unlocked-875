@@ -16,6 +16,14 @@ pub const ID_IN_BOOT: usize = 0x300;
 pub const ID_IN_IMAGE: usize = 0xB5FE80;
 pub const VER_IN_IMAGE: usize = 0x20020;
 pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// The calc's storage (its file system and the flash layer under it), to the end of the 32 MB chip.
+pub const USER_ADDR: u32 = 0xA0C8_0000;
+pub const USER_LEN: usize = 0x138_0000;
+/// The calc drops off USB while it erases what's about to be written, then comes back.
+pub const BACK_WITHIN: Duration = Duration::from_secs(120);
+const BACK_WITHIN_WIPE: Duration = Duration::from_secs(300);
+/// The calc sums the whole range before it answers a verify: more time for the 20 MB storage area.
+const VERIFY_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fail {
@@ -29,14 +37,20 @@ pub enum Fail {
     Refused(String),
     /// The calc rejected the 16-bit sum three times.
     Rejected,
+    /// Stopped before writing anything: this write changes the storage layout, so the files have to be
+    /// copied off in USB Flash mode first (src/layout.rs).
+    NeedFiles(String),
+    /// Stopped before writing anything: the calc is in CASIO's Exam Mode.
+    ExamMode,
 }
 
 impl fmt::Display for Fail {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Fail::Proto(s) | Fail::Gone(s) | Fail::Refused(s) => f.write_str(s),
+            Fail::Proto(s) | Fail::Gone(s) | Fail::Refused(s) | Fail::NeedFiles(s) => f.write_str(s),
             Fail::OsErrorMode => f.write_str("calc is in OS ERROR mode (check answered with NAK 04)"),
             Fail::Rejected => f.write_str("calc rejected the write 3 times"),
+            Fail::ExamMode => f.write_str("calc is in Exam Mode"),
         }
     }
 }
@@ -199,6 +213,15 @@ pub trait Transport {
     fn read(&mut self, n: usize, timeout: Duration) -> R<Vec<u8>>;
     /// The calc said 06 "0306D": it drops off USB and comes back. Wait for it and reopen.
     fn reconnect(&mut self) -> R<()>;
+    /// The flasher was already running when this session opened (there's no reconnect to notice it by).
+    fn flasher_is_up(&mut self) {}
+    /// How long reconnect waits (BACK_WITHIN unless told otherwise).
+    fn set_back_within(&mut self, _d: Duration) {}
+    /// Sends `data` as one transfer without asking the calc anything first. Only for the OS ERROR rescue,
+    /// where the bootcode's two USB buffers are the same memory and every extra command gets in the way.
+    fn write_blind(&mut self, data: &[u8]) -> R<()> {
+        self.write(data)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -208,6 +231,8 @@ pub enum Event {
     Model(String),
     /// The image chosen for this calc, before any write.
     Image(String),
+    /// The storage area is about to be erased. The OS is still the old one until WriteStarted.
+    WipeStarted,
     WriteStarted,
     Progress(usize, usize),
     Verified,
@@ -407,33 +432,105 @@ pub fn check_image(img: &[u8]) -> R<()> {
     Ok(())
 }
 
-pub fn stage_write(tr: &mut dyn Transport, img: &[u8], ev: &mut dyn FnMut(Event)) -> R<()> {
-    let data = &img[OS_START..OS_END];
+/// What to write in one flasher session.
+pub struct Write {
+    pub img: Vec<u8>,
+    /// Blank the storage area first: the image keeps its files in another layout than the calc's now.
+    pub wipe: bool,
+}
+
+impl Write {
+    /// Only the OS; the files on the calc stay.
+    pub fn os(img: Vec<u8>) -> Write {
+        Write { img, wipe: false }
+    }
+}
+
+/// Writes `data` at `addr` and has the calc check it (57, data packets, 58), up to 3 times.
+/// `done`/`all` place this region's packets in the whole job's progress.
+fn write_region(tr: &mut dyn Transport, data: &[u8], addr: u32, what: &str, done: usize, all: usize, ev: &mut dyn FnMut(Event)) -> R<()> {
     let total = data.len() / CHUNK;
     let mut head = hexn(data.len() as u32, 8);
-    head.extend(hexn(FLASH_ADDR, 8));
-    ev(Event::WriteStarted);
+    head.extend(hexn(addr, 8));
     for attempt in 1..=3 {
-        crate::log::line(&format!("write attempt {attempt}: {total} packets"));
+        crate::log::line(&format!("write {what}, attempt {attempt}: {total} packets at {addr:08X}"));
         tr.write(&packet(0x01, 0x57, Some(&head), true)).map_err(at("write command"))?;
         ack_or_reconnect(tr, "write command")?;
         for num in 1..=total {
             tr.write(&data_packet(0x57, total, num, &data[(num - 1) * CHUNK..num * CHUNK]))
-                .map_err(at(&format!("OS packet {num}/{total}")))?;
-            ack_or_reconnect(tr, &format!("OS packet {num}/{total}"))?;
-            ev(Event::Progress(num, total));
+                .map_err(at(&format!("{what} packet {num}/{total}")))?;
+            ack_or_reconnect(tr, &format!("{what} packet {num}/{total}"))?;
+            ev(Event::Progress(done + num, all));
         }
         let mut verify = head.clone();
         verify.extend(hexn(sum16(data) as u32, 4));
         tr.write(&packet(0x01, 0x58, Some(&verify), true)).map_err(at("verify"))?;
-        if tr.read(6, READ_TIMEOUT).map_err(at("verify"))? == ack() {
-            tr.write(&term_ok())?;
-            ev(Event::Verified);
+        if tr.read(6, VERIFY_TIMEOUT).map_err(at("verify"))? == ack() {
             return Ok(());
         }
         ev(Event::Status(format!("verify failed on attempt {attempt}")));
     }
     Err(Fail::Rejected)
+}
+
+/// The whole write in one session: the storage area (0xFF) if asked, then the OS. The storage goes first:
+/// cut off there, the calc still starts its old OS, which formats the empty storage by itself.
+pub fn stage_write(tr: &mut dyn Transport, w: &Write, ev: &mut dyn FnMut(Event)) -> R<()> {
+    let os = &w.img[OS_START..OS_END];
+    let before = if w.wipe { USER_LEN / CHUNK } else { 0 };
+    let all = before + os.len() / CHUNK;
+    if w.wipe {
+        ev(Event::WipeStarted);
+        tr.set_back_within(BACK_WITHIN_WIPE);
+        write_region(tr, &vec![0xFF; USER_LEN], USER_ADDR, "storage", 0, all, ev)?;
+        tr.set_back_within(BACK_WITHIN);
+        ev(Event::Status("the storage is blank, the calc checked it".into()));
+    }
+    ev(Event::WriteStarted);
+    write_region(tr, os, FLASH_ADDR, "OS", before, all, ev)?;
+    tr.write(&term_ok())?;
+    ev(Event::Verified);
+    Ok(())
+}
+
+/// Does the calc's memory at `addr` hold `len` bytes that sum to `sum`? The flasher's verify command (58)
+/// answers this for any range without writing: it adds up what's there and says ACK or 15 "0406C"
+/// (its code at 8C0DF418, run on real images in an SH4 interpreter: see REPORT-storage1.md).
+pub fn ask_sum(tr: &mut dyn Transport, addr: u32, len: usize, sum: u16) -> R<bool> {
+    let mut d = hexn(len as u32, 8);
+    d.extend(hexn(addr, 8));
+    d.extend(hexn(sum as u32, 4));
+    tr.write(&packet(0x01, 0x58, Some(&d), true)).map_err(at("layout check"))?;
+    let got = tr.read(6, VERIFY_TIMEOUT).map_err(at("layout check"))?;
+    if got == ack() {
+        Ok(true)
+    } else if got == nak04() {
+        Ok(false)
+    } else {
+        proto(format!("layout check: calc answered {:?}", show(&got)))
+    }
+}
+
+/// OS ERROR rescue (CG100-KNOWLEDGE 27 and 31). After any USB session the bootcode's OS ERROR screen gives
+/// both directions the same buffer and reads its own replies, so nothing can be flashed. This sends the
+/// opening check, then the upload command and 16 bytes of code in one transfer: the code clears the two stale
+/// pointers (8C04A59C, 8C04A5A0) and stops. After RESTART the screen's USB works and a normal write goes
+/// through. Nothing is written to flash. No reads: they would take bytes out of the shared buffer.
+pub fn unstick(tr: &mut dyn Transport) -> R<()> {
+    tr.write_blind(&simple(0x05, 0x00))?;
+    std::thread::sleep(Duration::from_millis(400));
+    tr.write_blind(&unstick_blob())
+}
+
+pub fn unstick_blob() -> Vec<u8> {
+    // mov.l @(8,pc),r1; mov #0,r0; mov.l r0,@r1; mov.l r0,@(4,r1); bra . ; nop; .long 0xAC04A59C
+    const CODE: [u8; 16] = [0xD1, 0x02, 0xE0, 0x00, 0x21, 0x02, 0x11, 0x01, 0xAF, 0xFE, 0x00, 0x09, 0xAC, 0x04, 0xA5, 0x9C];
+    let mut head = hexn(CODE.len() as u32, 8);
+    head.extend(hexn(LOAD_ADDR, 8));
+    head.extend(hexn(LOAD_ADDR, 8));
+    let mut b = packet(0x01, 0x56, Some(&head), false);
+    b.extend(data_packet(0x56, 1, 1, &CODE));
+    b
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -443,9 +540,10 @@ pub enum Stage {
     Write,
 }
 
-/// What `run` hands the chooser once it knows the calc: its OS version and first 64 KiB.
-/// The chooser returns the final image (checked, ID copied in) or refuses.
-pub type Chooser<'a> = dyn FnMut(Option<&str>, &[u8], &mut dyn FnMut(Event)) -> R<Vec<u8>> + 'a;
+/// What `run` hands the chooser once it knows the calc: the open session, its OS version and first 64 KiB.
+/// The chooser may ask the calc more (ask_sum) and returns what to write (image checked, ID copied in),
+/// or refuses.
+pub type Chooser<'a> = dyn FnMut(&mut dyn Transport, Option<&str>, &[u8], &mut dyn FnMut(Event)) -> R<Write> + 'a;
 
 /// Port of run(). On any failure sends 18 "0406C" like the original.
 pub fn run(
@@ -461,17 +559,19 @@ pub fn run(
             tr.write(&term_ok())?;
             return Ok((ver, None));
         }
-        if !flasher_up {
+        if flasher_up {
+            tr.flasher_is_up();
+        } else {
             stage_upload(tr, flasher, ev)?;
         }
         let boot = stage_readback(tr, ev)?;
         ev(Event::Model(String::from_utf8_lossy(&boot[ID_IN_BOOT..ID_IN_BOOT + 3]).into_owned()));
-        let img = choose(ver.as_deref(), &boot, ev)?;
+        let w = choose(tr, ver.as_deref(), &boot, ev)?;
         if stage == Stage::Readback {
             tr.write(&term_ok())?;
             return Ok((ver, Some(boot)));
         }
-        stage_write(tr, &img, ev)?;
+        stage_write(tr, &w, ev)?;
         Ok((ver, Some(boot)))
     })();
     if res.is_err() {
@@ -483,6 +583,7 @@ pub fn run(
 // ------------------------------------------------------------ mock calc
 
 struct Wr {
+    addr: u32,
     size: usize,
     got: Vec<u8>,
     n: usize,
@@ -498,13 +599,19 @@ pub struct MockCalc {
     need_reconnect: bool,
     pub upload: Vec<u8>,
     wr: Option<Wr>,
+    had_wr: bool,
     dump_num: Option<usize>,
     pub written: bool,
     pub verified: bool,
     /// Answer the check like the bootcode's OS ERROR screen does.
     pub os_error: bool,
-    /// Simulate the cable being pulled after this many OS packets.
+    /// Simulate the cable being pulled after this many packets of a region (the OS, unless unplug_in says so).
     pub unplug_after: Option<usize>,
+    pub unplug_in: u32,
+    /// Every region written and checked, in order: (address, bytes).
+    pub regions: Vec<(u32, usize)>,
+    /// Like a flasher that doesn't do range checks: every 58 without a write before it gets this answer.
+    pub blind_58: Option<Vec<u8>>,
     /// CASIO's flasher is already running (left by an earlier try): 0A answers 15 "0406C".
     pub flasher_running: bool,
 }
@@ -520,17 +627,21 @@ impl MockCalc {
             need_reconnect: false,
             upload: vec![],
             wr: None,
+            had_wr: false,
             dump_num: None,
             written: false,
             verified: false,
             os_error: false,
             unplug_after: None,
+            unplug_in: FLASH_ADDR,
+            regions: vec![],
+            blind_58: None,
             flasher_running: false,
         }
     }
 
     pub fn has_wr(&self) -> bool {
-        self.wr.is_some()
+        self.wr.is_some() || self.had_wr
     }
 
     fn ackq(&mut self, reconnect: bool) {
@@ -555,6 +666,30 @@ impl MockCalc {
         self.out.extend(pk);
     }
 
+    /// The calc's flash from a P2 address; past the end of a short test image it's blank.
+    fn mem_sum(&self, addr: u32, len: usize) -> u16 {
+        let a = (addr - 0xA000_0000) as usize;
+        let have = &self.flash[a.min(self.flash.len())..(a + len).min(self.flash.len())];
+        sum16(have).wrapping_sub(((len - have.len()) as u16).wrapping_mul(0xFF))
+    }
+
+    /// Past the end of a short test image the mock has nowhere to keep what was written: use the packets.
+    fn mem_sum_or_got(&self, full: bool, addr: u32, len: usize) -> u16 {
+        let end = (addr - 0xA000_0000) as usize + len;
+        match &self.wr {
+            Some(w) if full && end > self.flash.len() => sum16(&w.got),
+            _ => self.mem_sum(addr, len),
+        }
+    }
+
+    fn put(&mut self, addr: u32, data: &[u8]) {
+        let a = (addr - 0xA000_0000) as usize;
+        if a < self.flash.len() {
+            let n = data.len().min(self.flash.len() - a);
+            self.flash[a..a + n].copy_from_slice(&data[..n]);
+        }
+    }
+
     fn hex_at(d: &[u8], i: usize, n: usize) -> usize {
         parse_hex(&d[i..i + n]).unwrap()
     }
@@ -575,7 +710,7 @@ impl Transport for MockCalc {
             return proto("mock: read before reconnect".into());
         }
         if self.out.len() < n {
-            if self.unplug_after.is_some() && self.wr.as_ref().is_some_and(|w| Some(w.n) == self.unplug_after) {
+            if self.unplug_after.is_some() && self.wr.as_ref().is_some_and(|w| w.addr == self.unplug_in && Some(w.n) == self.unplug_after) {
                 return Err(Fail::Gone("mock: cable pulled".into()));
             }
             return proto(format!("mock: timeout, sender wanted {n} bytes, {} queued", self.out.len()));
@@ -629,8 +764,10 @@ impl Transport for MockCalc {
             }
             (0x01, 0x57) => {
                 let (size, addr) = (Self::hex_at(&d, 0, 8), Self::hex_at(&d, 8, 8));
-                assert!(addr as u32 == FLASH_ADDR && size % CHUNK == 0);
-                self.wr = Some(Wr { size, got: vec![], n: 0 });
+                assert!([(FLASH_ADDR, OS_END - OS_START), (USER_ADDR, USER_LEN)].contains(&(addr as u32, size)));
+                // The flasher erases the whole range before it takes the first packet.
+                self.put(addr as u32, &vec![0xFF; size]);
+                self.wr = Some(Wr { addr: addr as u32, size, got: vec![], n: 0 });
                 self.ackq(false);
             }
             (0x02, 0x57) => {
@@ -639,28 +776,43 @@ impl Transport for MockCalc {
                 let wr = self.wr.as_mut().unwrap();
                 assert!(raw.len() == CHUNK && num == wr.n + 1 && total == wr.size / CHUNK);
                 wr.n = num;
-                wr.got.extend(raw);
-                if self.unplug_after == Some(num) {
+                let to = wr.addr + ((num - 1) * CHUNK) as u32;
+                let here = wr.addr == self.unplug_in;
+                wr.got.extend(&raw);
+                // "CASIOWIN" goes in last, so an OS that was cut off never starts.
+                let skip = if to == FLASH_ADDR { 8 } else { 0 };
+                self.put(to + skip as u32, &raw[skip..]);
+                if here && self.unplug_after == Some(num) {
                     return Ok(()); // no answer: the cable is out
+                }
+                if num == total {
+                    let w = self.wr.as_ref().unwrap();
+                    let (addr, first) = (w.addr, w.got[..8].to_vec());
+                    self.put(addr, &first);
                 }
                 let rc = self.reconnect_at.contains(&num);
                 self.ackq(rc);
             }
             (0x01, 0x58) => {
                 let (size, addr, s) = (Self::hex_at(&d, 0, 8), Self::hex_at(&d, 8, 8), Self::hex_at(&d, 16, 4));
-                let wr = self.wr.as_ref().unwrap();
-                let ok = addr as u32 == FLASH_ADDR
-                    && size == wr.size
-                    && size == wr.got.len()
-                    && s as u16 == sum16(&wr.got);
-                if ok {
-                    let got = wr.got.clone();
-                    self.flash[OS_START..OS_START + size].copy_from_slice(&got);
-                    self.written = true;
-                    self.verified = true;
+                let full = self.wr.as_ref().is_some_and(|w| (w.addr, w.size, w.got.len()) == (addr as u32, size, size));
+                if let (false, Some(b)) = (full, &self.blind_58) {
+                    self.out.extend(b.clone());
+                    return Ok(());
+                }
+                if self.mem_sum_or_got(full, addr as u32, size) == s as u16 {
+                    if full {
+                        self.regions.push((addr as u32, size));
+                        if addr as u32 == FLASH_ADDR {
+                            self.written = true;
+                            self.verified = true;
+                        }
+                        self.wr = None;
+                        self.had_wr = true;
+                    }
                     self.ackq(false);
                 } else {
-                    self.out.extend(simple(0x15, 0x01));
+                    self.out.extend(nak04());
                 }
             }
             _ => return proto(format!("mock: unexpected packet type {t:02X} st {st:02X}")),

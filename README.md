@@ -7,11 +7,13 @@
 [Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
 
 The desktop app that jailbreaks the CASIO fx-CG100 / Graph Math+. One Rust binary per platform (Windows 10/11
-x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It has four jobs:
+x64 and Linux x86_64), with a [GPUI](https://www.gpui.rs) window. It does this:
 
 - **Jailbreak**: writes CASIO's OS with the add-in menu hook over CASIO's own OS Update protocol, then copies the
   add-in menu and the apps you tick in USB Flash mode. Open the
   menu on the calculator with HOME, then TOOLS.
+- **Storage unlock** (experimental, barely tested): a tick under Jailbreak, off by default. Makes the storage 15 MB instead of
+  4.7 MB, on model 876 with 02.20 only. Files are copied to the computer first and put back after.
 - **Restore stock OS**: writes CASIO's unmodified OS back. Files on the calculator stay.
 - **Add apps**: copies games and apps to a calculator that's already jailbroken, without writing the OS.
 - **Update CG100+**: replaces CG100+ with the version inside the app (in USB Flash mode, or on Linux over
