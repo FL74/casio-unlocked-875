@@ -1,7 +1,7 @@
 # Casio Unlocked pour la 875 en OS 02.20
 
-> **Version modifiée, non officielle (fork), 9 décembre 2026**, de
-> [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.12, par FL74.
+> **Version modifiée, non officielle (fork), mise à jour le 10 décembre 2026**, de
+> [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.14, par FL74.
 > Elle n'est ni faite ni vérifiée par les auteurs d'origine. Même licence : LGPL-3.0-or-later.
 
 Casio Unlocked est l'application qui jailbreake la CASIO fx-CG100 / Graph Math+ : elle installe l'OS de CASIO avec
@@ -40,13 +40,26 @@ Elles s'installent avec `install.sh` : voir [Installer les outils Linux](#instal
 
 ## Ce qui a été testé sur une vraie calculatrice
 
-Une seule calculatrice : fx-CG100 / Graph Math+ modèle 875, OS 02.20.2202, sous Linux, le 8 décembre 2026.
+Une seule calculatrice : fx-CG100 / Graph Math+ modèle 875, OS 02.20.2202, sous Linux.
 
-- ✔ Essai à blanc (`dryrun`) : bonne image choisie, toutes les vérifications passent, rien n'est écrit.
-- ✔ Jailbreak : écrit et validé par la calculatrice. L'OS démarre et calcule normalement.
-- ✔ HOME puis TOOLS ouvre le menu des add-ins. CG100+ et DOOM fonctionnent.
-- ✗ **Pas testé** : « Restore stock OS » (retour à l'OS d'origine) sur ce modèle, Windows, et toute autre 875
-  en 02.20.
+Le 10 décembre 2026, avec cette version (0.5.14) et les fichiers officiels 0.5.14 :
+- ✔ Essai à blanc du retour à l'OS d'origine (`dryrun restore`) : bonne image, rien n'est écrit.
+- ✔ **Retour à l'OS d'origine** (« Restore stock OS ») : écrit et validé ; la calculatrice démarre sur l'OS de
+  CASIO et le menu des add-ins ne s'ouvre plus.
+- ✔ **Jailbreak** : écrit et validé ; l'OS démarre, HOME puis TOOLS ouvre le nouveau menu.
+- ✔ **Mode examen** : les add-ins sont bloqués ; après la sortie du mode examen, ils remarchent.
+
+Le 8 décembre 2026, avec les fichiers 0.5.12 : jailbreak, CG100+, DOOM et Prizoop marchaient, mais en mode
+examen certains add-ins se lançaient encore (le verrouillage n'existe que depuis la 0.5.13). Utilise donc les
+fichiers officiels les plus récents.
+
+- ✗ **Pas testé** : Windows, toute autre 875 en 02.20.
+
+**Bientôt dans la version officielle.** L'auteur de Casio Unlocked a accepté d'intégrer cette modification et de
+créditer FL74 ([issue #1](https://github.com/PointOfPressure/casio-unlocked/issues/1)). La version propre qui lui
+est destinée (0.5.14 + seulement `src/` et `tools/pack-payload.sh`) est dans la branche
+[`pour-pressure-0.5.14`](https://github.com/FL74/casio-unlocked-875/tree/pour-pressure-0.5.14). Quand elle sera
+dans l'officielle, utilise simplement l'application officielle.
 
 Si tu l'essaies sur ta calculatrice, ouvre une « issue » ici pour dire ce qui a marché ou pas.
 
@@ -84,10 +97,9 @@ Windows, voir [Sous Windows](#sous-windows) plus bas.
 Sans le dossier `payload/`, `tools/stub-payload.sh` permet de compiler pour vérifier le code, mais cette
 version ne peut rien écrire.
 
-**Version officielle utilisée.** Le test sur la vraie calculatrice a été fait avec les fichiers de Casio
-Unlocked **0.5.12**. Le site officiel ne propose que la dernière version (0.5.13 depuis le 9 décembre 2026) : ses
-fichiers marchent aussi (récupérés, vérifiés, selftest réussi), mais son menu de jailbreak est plus récent et n'a
-pas encore été essayé sur une 875.
+**Version officielle utilisée.** Cette version est basée sur la **0.5.14** et testée avec ses fichiers. Le site
+officiel ne propose que la dernière version : si elle est plus récente que la 0.5.14 et que
+`payload-from-release.py` refuse ses fichiers, c'est qu'ils ont changé : ouvre une issue.
 
 ### Sous Windows
 
@@ -194,7 +206,8 @@ ou `.gbc`), comme on met une cartouche dans la console.
 5. **Jouer** : débranche, HOME, puis TOOLS, puis **Prizoop**, et choisis le jeu dans sa liste. Le jeu
    n'apparaît pas dans le menu TOOLS lui-même : c'est Prizoop qui le liste.
 
-Sur la 875 en 02.20, Prizoop a été copié mais pas encore joué. S'il plante ou que l'image s'affiche mal :
+Sur la 875 en 02.20, Prizoop lance les jeux (avec les fichiers 0.5.12). Super Mario Bros. Deluxe y plante
+toujours au même endroit, après le premier tuyau : c'est une limite de l'émulateur. S'il plante ou que l'image s'affiche mal :
 RESET au dos, et ouvre une issue ici. NESizm (la NES) s'installe de la même façon, avec des jeux `.nes`.
 
 ## Installer les outils Linux
@@ -234,9 +247,10 @@ Le script :
 
 Ouvre ensuite un **nouveau** terminal. Pour tout enlever : `./install.sh --uninstall`.
 
-Testé sur la vraie calculatrice : la méthode (montage immédiat en petits transferts) avec un premier script, qui
-a copié et vérifié le menu, CG100+, DOOM et Prizoop. La commande `casio` et la dernière version de Casio Drop
-reprennent cette méthode mais n'ont pas encore été essayées calculatrice branchée ; `install.sh` a été testé dans un dossier personnel de test.
+Testé sur la vraie calculatrice : la méthode (montage immédiat en petits transferts), d'abord avec un premier
+script qui a copié et vérifié le menu, CG100+, DOOM et Prizoop, puis avec la commande `casio`, qui a servi à
+installer le menu 0.5.14. La dernière version de Casio Drop n'a pas encore été essayée calculatrice branchée ;
+`install.sh` a été testé dans un dossier personnel de test.
 
 **Utiliser :**
 - `casio` : tape ton mot de passe, branche la calculatrice en **Flash USB** ; elle est montée dans `/mnt/casio`
@@ -257,6 +271,8 @@ seulement des jeux que tu as le droit d'avoir (jeux libres « homebrew », copie
 - Pendant l'écriture (environ 3 minutes), ne débranche pas le câble.
 - Pour un examen, c'est à toi de remettre l'OS d'origine avant.
 - Les apps sont désactivées par défaut sur la 875 dans l'application, comme dans l'officielle.
+- La case « Storage unlock » de la 0.5.14 (stockage de 15 Mo, expérimental) ne concerne que la 876 : elle n'est
+  pas proposée pour la 875.
 
 ## Pour les développeurs
 

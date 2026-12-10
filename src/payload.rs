@@ -31,6 +31,7 @@ const FILES: &[(&str, &[u8])] = &[
     zst!("ProtoMin.g3a"),
     zst!("os-2.20-stock-876.bin.patch"),
     zst!("os-2.00-stock-875.bin.patch"),
+    zst!("os-2.20-cu-876-storage.bin.patch"),
     zst!("os-2.20-cu-875.bin.patch"),
 ];
 
@@ -49,6 +50,9 @@ const SLICES: &[(&str, &str, usize)] = &[
 const DERIVED: &[(&str, &str, &str)] = &[
     ("os-2.20-stock-876.bin", "os-2.20-cu-876.bin", "os-2.20-stock-876.bin.patch"),
     ("os-2.00-stock-875.bin", "os-2.00-cu-875.bin", "os-2.00-stock-875.bin.patch"),
+    // The storage unlock: the jailbreak image with tools/make-storage-patch.py run on it (142 blocks, 119
+    // of them files). tools/prove-storage.py compares it with the image tested on a calculator.
+    ("os-2.20-cu-876-storage.bin", "os-2.20-cu-876.bin", "os-2.20-cu-876-storage.bin.patch"),
     ("os-2.20-cu-875.bin", "os-2.20-cu-876.bin", "os-2.20-cu-875.bin.patch"),
     ("os-2.20-stock-875.bin", "os-2.20-cu-875.bin", "os-2.20-stock-876.bin.patch"),
 ];
@@ -175,7 +179,8 @@ pub enum Kit {
     M875,
     /// Old display already on 02.20.2202 (CASIO's own update). CASIO's 02.20 as its updater ships it (the 876
     /// kit's image with the model ID set back to 875) + the same hook and menu: it stays on 02.20, never goes
-    /// back to 02.00. Run on one real 875 (8 Dec 2026): jailbreak, menu, CG100+, DOOM. Restore not yet.
+    /// back to 02.00. Run on one real 875: jailbreak, menu, CG100+, DOOM (0.5.12 payload, 8 Dec 2026); Restore,
+    /// then jailbreak again, menu and exam-mode lock (0.5.14 payload, 10 Dec 2026).
     M875Os220,
 }
 
@@ -203,7 +208,9 @@ impl Kit {
     }
     /// Which kit an image name (Event::Image) belongs to.
     pub fn from_image(name: &str) -> Option<Kit> {
-        Kit::ALL.into_iter().find(|k| k.image() == name || k.stock_image() == Some(name))
+        Kit::ALL
+            .into_iter()
+            .find(|k| k.image() == name || k.stock_image() == Some(name) || k.storage_image() == Some(name))
     }
     /// For the helper's "done" line: model() alone can't tell the two 875 kits apart.
     pub fn tag(self) -> &'static str {
@@ -212,6 +219,10 @@ impl Kit {
             Kit::M875 => "875",
             Kit::M875Os220 => "875-02.20",
         }
+    }
+    /// The jailbreak OS with 15 MB of storage. Only the 876's 02.20 has the patch.
+    pub fn storage_image(self) -> Option<&'static str> {
+        (self == Kit::M876).then_some("os-2.20-cu-876-storage.bin")
     }
     /// Anything unknown is 876, as before there were two 875 kits.
     pub fn from_tag(s: &str) -> Kit {

@@ -99,7 +99,8 @@ propres cartouches, utilise un lecteur de cartouches USB (voir le [README](READM
 le jeu dans sa liste (le jeu n'apparaît pas dans TOOLS lui-même). Mode d'emploi complet : voir
 [Le Game Boy avec Prizoop](README.md#le-game-boy-avec-prizoop).
 Par : Tim Williamson (licence MIT), [source](https://github.com/tswilliamson/prizoop) ; portage CG100 : xamero.
-Sur la 875 en 02.20 : copié, pas encore joué.
+Sur la 875 en 02.20 : lance les jeux ; Super Mario Bros. Deluxe plante après le premier tuyau (limite de
+l'émulateur).
 
 ### NESizm — `NESizm.g3a` (235 Ko)
 Émulateur **NES** : il lit les jeux `.nes`, avec des noms courts. S'utilise comme Prizoop.

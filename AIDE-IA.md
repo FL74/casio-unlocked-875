@@ -37,10 +37,14 @@ FACTS:
 - Rules in this fork: 876 any OS -> 02.20 image. 875 on 02.00.0202 / 02.00.2202 -> 02.00 image. 875 on 02.20.2202 ->
   CASIO's 02.20 image with model ID 875 (fork's addition; CASIO's official 2.20 updater has one OS image for all
   models, stamped 875; same size and CRC-32 checked). 875 on 02.10 or 02.20.0202 and model 877: refused (nothing
-  written). Official app 0.5.12/0.5.13 refuses 875 on 02.20.
-- Tested on one real 875 on 02.20.2202, Linux, with official 0.5.12 files: dry run, jailbreak verified, OS boots,
-  HOME then TOOLS opens the add-in menu, CG100+ and DOOM run, Prizoop runs games. NOT tested: Restore stock OS on
-  875/02.20, Windows, other 875s, official 0.5.13 files on a real 875 (they pass selftest; newer menu). Say so.
+  written). Official app up to 0.5.14 refuses 875 on 02.20 (the author agreed to add this fork's change, credited
+  to FL74: github.com/PointOfPressure/casio-unlocked/issues/1; once released, the official app is the simplest way).
+- This fork is based on official 0.5.14. Tested on one real 875 on 02.20.2202, Linux, with official 0.5.14 files:
+  dry run, Restore stock OS (verified, boots CASIO's OS, menu gone), jailbreak (verified, OS boots, HOME then
+  TOOLS opens the menu), exam mode blocks add-ins and they run again after leaving it. Earlier with 0.5.12 files:
+  CG100+, DOOM, Prizoop ran, but add-ins still ran in exam mode (lock exists since 0.5.13): always use the latest
+  official files. NOT tested: Windows, other 875s. Say so.
+- 0.5.14's "Storage unlock" tick (15 MB, experimental) is for model 876 only; never for 875.
 - No ready-made download exists: the app must contain CASIO's files, so each user builds their own copy.
 - USB IDs (lsusb): 07cf:6102 = OS Update mode (flash). 07cf:6103 = USB Flash mode (drive, ~4.5 MB free for apps).
 - On the calculator: plug in, choose "OS Update" to jailbreak/restore, "USB Flash" (Flash USB) to copy files.
@@ -109,7 +113,8 @@ TROUBLESHOOTING:
 - Files deleted in the file manager go to .Trash-1000 ON the calculator and still use space: delete with
   Shift+Delete, or empty that folder. A file dropped onto a folder icon lands inside it: drop on empty space.
 - "command not found: casio/gh" -> ~/.local/bin not in PATH: run ./install.sh again, open a new terminal.
-- Restore stock OS: same steps with the "Restore stock OS" button (OS Update mode). Untested on 875/02.20.
+- Restore stock OS: same steps with the "Restore stock OS" button (OS Update mode); dry run first:
+  sudo target/release/casio-unlocked dryrun restore. Tested on 875/02.20.2202 (CASIO's 02.20 back, files kept).
 - An app crashes or shows garbage -> RESET on the back; the calculator restarts normally; delete that app.
 - Anything else: ask for the exact message, the log (casio-unlocked.log next to the program) and lsusb output;
   if unsure, stop and suggest opening an issue on the fork's GitHub. Never guess with a write to the calculator.

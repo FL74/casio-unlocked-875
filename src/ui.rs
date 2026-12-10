@@ -1,9 +1,13 @@
 //! The window: Connect, Flash, Apps, Done (Restore: Connect, Flash, Done; Add apps: Connect, Apps, Done).
+//! A write that changes the storage layout has the files around it: Save files, Flash, Files back (layout.rs).
+//! The storage unlock is marked EXPERIMENTAL on every screen it has.
 //! Black, white text, one red accent.
 
 use crate::apps::{self, Look};
 use crate::device::{self, Usb};
-use crate::job::{Msg, Why};
+use crate::files::{self, Saved};
+use crate::job::{Job, Msg, Why};
+use crate::layout::{Known, Layout};
 use crate::link::{self, UpEv, UpFail, UpMsg};
 use crate::log;
 use crate::payload::{self, APPS, Action, Kit, Menu};
@@ -34,7 +38,15 @@ const ICON: &[u8] = include_bytes!("../assets/icon-128.png");
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 enum Step {
     Connect,
+    /// The storage unlock's own first screen: what's coming, before anything starts.
+    Intro,
+    /// USB Flash mode: copy the calculator's files to this computer, because the write blanks its storage.
+    Files,
+    /// The files are saved (or don't need to be): waiting for OS Update mode.
+    Ready,
     Flash,
+    /// USB Flash mode again: the files go back.
+    PutBack,
     Apps,
     /// Update CG100+: its own screen, over the cable or in USB Flash mode.
     Update,
@@ -64,6 +76,12 @@ const TO_FLASH: &str = "Press HOME on the calculator to leave CG100+, unplug the
 
 enum CopyMsg {
     Progress(usize, usize),
+    /// Save files: all of them are on this computer, checked.
+    Saved(Saved),
+    /// Files back: all of them are on the calculator again, checked. The apps can go on next.
+    Back,
+    /// Saving or putting back stopped: headline, body, and what the log gets (no file names in it).
+    FilesFailed(String, String, String),
     /// Update CG100+: the calculator already had this one; nothing was written.
     Same,
     Ejecting,
@@ -86,6 +104,22 @@ enum SelfUp {
 
 struct Installer {
     step: Step,
+    /// The tick on the first screen: Jailbreak with the 15 MB storage.
+    storage_on: bool,
+    /// The calculator said its storage layout changes with this write, so the files come first.
+    asked_files: bool,
+    /// Its drive as seen in the Save files step.
+    seen: Option<Layout>,
+    /// The backup, from when it's complete until the files are back.
+    saved: Option<Saved>,
+    /// Where the backup is, once the files are back.
+    kept: Option<std::path::PathBuf>,
+    /// Blanking the storage (the OS on the calculator is still the old one).
+    wiping: bool,
+    /// What an earlier try in this session left behind: CutOff (no OS) or WipeCut (old OS, empty storage).
+    broken: Option<Why>,
+    /// The flash job running is the OS ERROR rescue.
+    rescuing: bool,
     /// Jailbreak or Restore stock OS, chosen on the first screen.
     action: Action,
     usb: Usb,
@@ -104,6 +138,8 @@ struct Installer {
     apps: Vec<bool>,
     /// Add apps on its own: a calc that's already jailbroken, in USB Flash mode. No OS write, no menu copy.
     apps_only: bool,
+    /// Unlock Exam Mode: CASIO's own exit over the cable (USB Flash / Unlock Exam Mode, a file written, eject).
+    unlock_mode: bool,
     /// The drive as read when it showed up (free space, menu, which apps are already there).
     look: Option<Look>,
     look_rx: Option<Receiver<Result<Look, String>>>,
@@ -145,6 +181,14 @@ impl Installer {
         .detach();
         let mut me = Installer {
             step: Step::Connect,
+            storage_on: false,
+            asked_files: false,
+            seen: None,
+            saved: None,
+            kept: None,
+            wiping: false,
+            broken: None,
+            rescuing: false,
             action: Action::Jailbreak,
             usb: device::usb(),
             flash_rx: None,
@@ -160,6 +204,7 @@ impl Installer {
             drive: None,
             apps: apps::default_picks(true),
             apps_only: false,
+            unlock_mode: false,
             look: None,
             look_rx: None,
             look_err: None,
@@ -240,7 +285,7 @@ impl Installer {
                 };
                 // CG100+ already there and current, as on a calc that had it copied before.
                 let have = vec![("CGOS.g3a", crate::payload::size("CGOS.g3a"), true)];
-                self.look = Some(Look { free: 4_312_000, menu, have, menu_is: None });
+                self.look = Some(Look { free: 4_312_000, menu, have, menu_is: None, total: 0, files: vec![] });
                 if d == "addapps-full" {
                     self.apps = vec![true; APPS.len()];
                     self.look.as_mut().unwrap().free = 900_000;
@@ -257,6 +302,11 @@ impl Installer {
                 ev(self);
                 self.on_flash(Msg::Ev(Event::WriteStarted));
                 self.on_flash(Msg::Ev(Event::Progress(1065, 2880)));
+            }
+            d if d.starts_with("storage-") => self.demo_storage(d),
+            "exam" => {
+                self.step = Step::Flash;
+                self.on_flash(Msg::Failed(Why::Exam, String::new()));
             }
             "cutoff" => {
                 self.step = Step::Flash;
@@ -280,7 +330,7 @@ impl Installer {
                 self.on_flash(Msg::Done(Action::Jailbreak, k));
                 if d != "apps-wait" {
                     self.drive = Some(Drive { dev: "/dev/sdx1".into(), disk: "/dev/sdx".into(), size: 4_500_000 });
-                    self.look = Some(Look { free: 4_480_000, menu: Menu::Missing, have: vec![], menu_is: None });
+                    self.look = Some(Look { free: 4_480_000, menu: Menu::Missing, have: vec![], menu_is: None, total: 0, files: vec![] });
                 }
                 if d == "nospace" {
                     self.on_copy(no_space(1_500_000, 900_000));
@@ -291,11 +341,116 @@ impl Installer {
                 }
             }
             "found-link" => self.usb = Usb::Link,
+            "unlocking" => {
+                self.usb = Usb::Storage;
+                self.unlock_mode = true;
+                self.copying = true;
+                self.progress = 0.5;
+            }
+            "unlock-done" => {
+                self.usb = Usb::Storage;
+                self.unlock_mode = true;
+                self.step = Step::Done;
+            }
             d if d.starts_with("update") => self.demo_update(d),
             "done" => self.step = Step::Done,
             "addapps-done" => {
                 self.apps_only = true;
                 self.step = Step::Done;
+            }
+            _ => {}
+        }
+    }
+
+    /// The storage unlock's demo states.
+    fn demo_storage(&mut self, d: &str) {
+        let entry = |n: &str, size| files::Entry { name: n.into(), size, sha: String::new(), dir: false };
+        let list = vec![entry("mpm.bin", 8512), entry("CGOS.g3a", 1_105_000), entry("CGDoom.g3a", 284_308), entry("DOOM1.WAD", 773_077), entry("CG100P.CFG", 412)];
+        let look = |total: u64, list: &[files::Entry]| Look { free: total - files::need(list), menu: Menu::Ok, have: vec![], menu_is: None, total, files: list.to_vec() };
+        let drive = || Some(Drive { dev: "/dev/sdx1".into(), disk: "/dev/sdx".into(), size: 4_766_208 });
+        let saved = Saved { folder: "/home/you/Documents/Casio Unlocked/Calculator files 2026-12-09 22-04".into(), list: list.clone() };
+        self.storage_on = !d.starts_with("storage-off");
+        if d.starts_with("storage-off-restore") {
+            self.action = Action::Restore;
+        }
+        match d {
+            "storage-tick" => self.usb = Usb::Update,
+            "storage-intro" => self.step = Step::Intro,
+            "storage-tick-flash" => self.usb = Usb::Storage,
+            "storage-save-wait" => self.enter_files(false),
+            "storage-off-wait" | "storage-off-restore-wait" => self.enter_files(true),
+            "storage-save" | "storage-save-same" | "storage-save-full" | "storage-off-save" | "storage-saving" => {
+                self.usb = Usb::Storage;
+                self.enter_files(false);
+                self.drive = drive();
+                self.look = Some(match d {
+                    "storage-save" | "storage-saving" => look(crate::layout::STOCK_BYTES, &list),
+                    "storage-off-save" => look(crate::layout::BIG_BYTES, &list),
+                    "storage-save-same" => look(crate::layout::BIG_BYTES, &list),
+                    _ => look(crate::layout::BIG_BYTES, &[entry("BIG.BIN", 9_000_000)]),
+                });
+                if d == "storage-save-full" {
+                    self.storage_on = false;
+                }
+                if d == "storage-saving" {
+                    self.copying = true;
+                    self.progress = 0.4;
+                }
+            }
+            "storage-save-failed" => {
+                self.enter_files(false);
+                self.on_copy(save_failed(files::Fail::Read("CGDoom.g3a".into(), "Input/output error (os error 5)".into())));
+            }
+            "storage-ready" | "storage-ready-update" => {
+                self.usb = if d == "storage-ready" { Usb::None } else { Usb::Update };
+                self.seen = Some(Layout::Stock);
+                self.on_copy(CopyMsg::Saved(saved));
+            }
+            "storage-wiping" | "storage-writing" | "storage-wipecut" | "storage-cutoff" | "storage-oserror" | "storage-rescued" => {
+                self.saved = Some(saved);
+                self.step = Step::Flash;
+                self.flashing = true;
+                self.on_flash(Msg::Ev(Event::Version("02.20.0202".into())));
+                self.on_flash(Msg::Ev(Event::Model("876".into())));
+                self.on_flash(Msg::Ev(Event::Image(Kit::M876.storage_image().unwrap().into())));
+                self.on_flash(Msg::Ev(Event::WipeStarted));
+                self.on_flash(Msg::Ev(Event::Progress(1500, 7872)));
+                if d == "storage-writing" || d == "storage-cutoff" {
+                    self.on_flash(Msg::Ev(Event::WriteStarted));
+                    self.on_flash(Msg::Ev(Event::Progress(6100, 7872)));
+                }
+                match d {
+                    "storage-wipecut" => self.on_flash(Msg::Failed(Why::WipeCut, "19% calc stopped answering".into())),
+                    "storage-cutoff" => self.on_flash(Msg::Failed(Why::CutOff, "77% calc stopped answering".into())),
+                    "storage-oserror" => {
+                        self.usb = Usb::Update;
+                        self.on_flash(Msg::Failed(Why::OsError, String::new()));
+                    }
+                    "storage-rescued" => self.on_flash(Msg::Failed(Why::OsError, device::RESCUED.into())),
+                    _ => {}
+                }
+            }
+            "storage-back-wait" | "storage-back" | "storage-back-failed" => {
+                self.saved = Some(saved);
+                self.on_flash(Msg::Done(Action::Jailbreak, Kit::M876));
+                if d != "storage-back-wait" {
+                    self.usb = Usb::Storage;
+                    self.drive = drive();
+                    self.look = Some(look(crate::layout::BIG_BYTES, &[]));
+                }
+                if d == "storage-back-failed" {
+                    let f = self.saved.as_ref().unwrap().files();
+                    self.on_copy(back_failed(files::Fail::Write("DOOM1.WAD".into(), "Input/output error (os error 5)".into()), &f));
+                }
+            }
+            "storage-done" => {
+                self.kept = Some(saved.folder);
+                self.seen = Some(Layout::Big);
+                self.step = Step::Done;
+            }
+            "storage-off-restore-done" => {
+                self.kept = Some(saved.folder);
+                self.on_flash(Msg::Done(Action::Restore, Kit::M876));
             }
             _ => {}
         }
@@ -320,7 +475,7 @@ impl Installer {
                 self.drive = drive();
                 let have = if d == "update-same" { vec![("CGOS.g3a", payload::size("CGOS.g3a"), true)] } else { old };
                 let free = if d == "update-full" { 120_000 } else { 1_850_000 };
-                self.look = Some(Look { free, menu: Menu::Ok, have, menu_is: None });
+                self.look = Some(Look { free, menu: Menu::Ok, have, menu_is: None, total: 0, files: vec![] });
                 if d == "update-copying" {
                     self.copying = true;
                     self.progress = 0.4;
@@ -425,7 +580,7 @@ impl Installer {
             }
             cx.notify(); // also keeps the saving clock moving
         }
-        if (self.step == Step::Apps || self.step == Step::Update) && !self.copying && self.ticks % 4 == 0 {
+        if matches!(self.step, Step::Apps | Step::Update | Step::Files | Step::PutBack) && !self.copying && self.ticks % 4 == 0 {
             let d = storage::find();
             if d != self.drive {
                 log::line(&format!("drive: {d:?}"));
@@ -440,8 +595,10 @@ impl Installer {
             if let (Some(drive), None, None, true) = (&self.drive, &self.look, &self.look_rx, retry) {
                 let drive = drive.clone();
                 let (tx, rx) = channel();
+                let files = matches!(self.step, Step::Files | Step::PutBack);
                 std::thread::spawn(move || {
-                    let r = storage::mount(&drive).map(|root| apps::look(&root, storage::free(&root)));
+                    let r = storage::mount(&drive)
+                        .and_then(|root| if files { apps::look_files(&root) } else { Ok(apps::look(&root, storage::free(&root))) });
                     let _ = tx.send(r.map_err(|e| e.to_string()));
                 });
                 self.look_rx = Some(rx);
@@ -450,6 +607,9 @@ impl Installer {
         if let Some(rx) = &self.look_rx {
             match rx.try_recv() {
                 Ok(Ok(l)) => {
+                    if l.total > 0 {
+                        log::line(&format!("storage: {} bytes ({}), {} files in {} bytes, {} free", l.total, l.layout().tag(), l.count(), l.used(), l.free));
+                    }
                     log::line(&format!("drive read: {} free, menu {:?}, ours {:?}, have {:?}", l.free, l.menu, l.menu_is, l.have));
                     self.look = Some(l);
                     self.look_err = None;
@@ -481,7 +641,8 @@ impl Installer {
             Msg::Ev(Event::Image(i)) => {
                 self.kit = Some(Kit::from_image(&i).unwrap_or(Kit::M876));
             }
-            Msg::Ev(Event::WriteStarted) => self.writing = true,
+            Msg::Ev(Event::WipeStarted) => (self.writing, self.wiping) = (true, true),
+            Msg::Ev(Event::WriteStarted) => (self.writing, self.wiping) = (true, false),
             Msg::Ev(Event::Progress(n, t)) => self.progress = n as f32 / t as f32,
             Msg::Ev(_) => {}
             Msg::Done(a, k) => {
@@ -489,19 +650,66 @@ impl Installer {
                 self.kit = Some(k);
                 self.flashing = false;
                 self.flash_rx = None;
+                self.seen = Some(self.want());
+                self.broken = None;
+                // An empty storage has nothing to put back.
+                if let Some(s) = self.saved.take_if(|s| s.list.is_empty()) {
+                    self.kept = Some(s.folder);
+                }
                 // Restore has no Apps step: the files already on the drive stay as they are.
-                self.step = if a == Action::Restore { Step::Done } else { Step::Apps };
+                self.step = if self.saved.is_some() {
+                    Step::PutBack
+                } else if a == Action::Restore {
+                    Step::Done
+                } else {
+                    Step::Apps
+                };
+                self.look_rx = None;
+                self.look_err = None;
+                self.look_failed = 0;
                 self.progress = 0.0;
                 self.drive = None;
                 self.look = None;
                 self.apps = apps::default_picks(k.apps_supported());
             }
+            // Not an error: this calculator's files have to come off first.
+            Msg::Failed(Why::NeedFiles, text) => {
+                log::send(&format!("{} needs the files saved: {text}", self.action.tag()), false);
+                self.flashing = false;
+                self.flash_rx = None;
+                self.enter_files(true);
+            }
             Msg::Failed(why, text) => {
                 self.flashing = false;
                 self.flash_rx = None;
-                self.cut_off = why == Why::CutOff;
+                let why = match why {
+                    // The job died without a word in the middle of the write.
+                    Why::Before if self.wiping => Why::WipeCut,
+                    Why::Before if self.writing => Why::CutOff,
+                    // A rescue that didn't get through: the calculator still shows OS ERROR.
+                    Why::Before | Why::WrongMode if self.rescuing => Why::OsError,
+                    w => w,
+                };
+                (self.wiping, self.writing) = (false, false);
+                let before = self.broken.clone();
+                match why {
+                    Why::WipeCut => self.broken = Some(Why::WipeCut),
+                    Why::CutOff | Why::OsError => self.broken = Some(Why::CutOff),
+                    _ => {}
+                }
+                self.cut_off = matches!(why, Why::CutOff | Why::WipeCut) || text == device::RESCUED;
                 self.fail = Some(why.clone());
-                let e = flash_error(why, &text, self.action);
+                if why == Why::CutOff {
+                    // The storage is either blank or was in this layout already.
+                    self.seen = Some(self.want());
+                }
+                let mut e = flash_error(why.clone(), &text, self.action, self.saved.as_ref());
+                if self.rescuing && why == Why::NoAuth {
+                    e.1 = "The rescue needs administrator rights. Press Rescue and enter your password.".into();
+                }
+                if !matches!(why, Why::CutOff | Why::WipeCut | Why::OsError) {
+                    e.1 += still(before);
+                }
                 log::line(&format!("shown: {} {}", e.0, e.1));
                 log::send(&format!("{} failed: {text}", self.action.tag()), false);
                 self.error = Some(e);
@@ -512,6 +720,34 @@ impl Installer {
     fn on_copy(&mut self, m: CopyMsg) {
         match m {
             CopyMsg::Progress(n, t) => self.progress = n as f32 / t as f32,
+            CopyMsg::Saved(s) => {
+                log::line(&format!("files saved: {} files, {} bytes", s.count(), files::need(&s.list)));
+                self.copying = false;
+                self.copy_rx = None;
+                self.progress = 0.0;
+                self.saved = Some(s);
+                self.step = Step::Ready;
+            }
+            CopyMsg::Back => {
+                log::line("files are back on the calculator");
+                log::send("files back", false);
+                self.copying = false;
+                self.copy_rx = None;
+                self.progress = 0.0;
+                self.kept = self.saved.take().map(|s| s.folder);
+                self.look = None;
+                self.look_rx = None;
+                self.step = Step::Apps;
+            }
+            CopyMsg::FilesFailed(h, b, log) => {
+                log::line(&format!("files: {h} ({log})"));
+                log::send(&format!("files: {h}"), false);
+                self.copying = false;
+                self.copy_rx = None;
+                self.progress = 0.0;
+                self.look = None;
+                self.error = Some((h, b));
+            }
             CopyMsg::Same => {
                 log::line("CG100+ on the calculator is already this one");
                 self.up_same = true;
@@ -530,13 +766,135 @@ impl Installer {
                 self.error = Some((h, b));
             }
             CopyMsg::Done => {
-                log::line("copy done, ejected");
-                log::send("copy done", false);
+                let what = if self.unlock_mode { "exam unlock" } else { "copy" };
+                log::line(&format!("{what} done, ejected"));
+                log::send(&format!("{what} done"), false);
                 self.copying = false;
                 self.copy_rx = None;
+                if let Some(s) = self.saved.take() {
+                    self.kept = Some(s.folder); // Restore's files went back
+                }
                 self.step = Step::Done;
             }
         }
+    }
+
+    /// The storage layout of the OS the chosen action writes.
+    fn want(&self) -> Layout {
+        self.job().want()
+    }
+
+    fn job(&self) -> Job {
+        Job {
+            action: self.action,
+            // The tick only counts for Jailbreak, not for the other buttons pressed while it's on.
+            storage: self.storage_on && self.action == Action::Jailbreak && !self.apps_only && !self.up_mode && !self.unlock_mode,
+            known: Known { seen: self.seen, saved: self.saved.is_some() },
+        }
+    }
+
+    /// The Save files step, fresh. `asked`: the calculator's storage turned out to be in another layout.
+    fn enter_files(&mut self, asked: bool) {
+        log::line(&format!("save files first ({}, asked {asked})", self.job().arg()));
+        self.asked_files = asked;
+        self.step = Step::Files;
+        self.error = None;
+        self.seen = None;
+        self.drive = None;
+        self.look = None;
+        self.look_rx = None;
+        self.look_err = None;
+        self.look_failed = 0;
+        self.progress = 0.0;
+    }
+
+    /// Jailbreak and Restore. Straight to the write where the files stay (the write itself checks that
+    /// again on the calculator), else the files first.
+    fn begin(&mut self, action: Action, e: &ClickEvent, w: &mut Window, cx: &mut Context<Self>) {
+        self.apps_only = false;
+        self.up_mode = false;
+        self.action = action;
+        if self.job().storage {
+            log::line("storage unlock: what it does");
+            self.step = Step::Intro;
+            cx.notify();
+        } else {
+            self.start_flash(e, w, cx);
+        }
+    }
+
+    fn start_storage(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        log::line("pressed Start");
+        self.enter_files(false);
+        cx.notify();
+    }
+
+    /// Will everything on the drive fit in the storage this write makes? (bytes used, bytes it holds)
+    fn fits(&self, l: &Look) -> Result<(), (u64, u64)> {
+        // Room for the add-in menu and its .bak, which the next step writes.
+        const SPARE: u64 = 64 << 10;
+        let holds = self.want().bytes() - SPARE;
+        if l.used() <= holds { Ok(()) } else { Err((l.used(), holds)) }
+    }
+
+    fn start_save(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(drive), Some(l)) = (self.drive.clone(), &self.look) else { return };
+        let layout = l.layout();
+        if layout == self.want() {
+            // Same layout: the write leaves the files alone.
+            log::line("storage is already in this layout: the files stay");
+            self.seen = Some(layout);
+            self.step = Step::Ready;
+            cx.notify();
+            return;
+        }
+        if self.fits(l).is_err() {
+            return;
+        }
+        log::line(&format!("pressed Save files: {} files, storage {}", l.count(), layout.tag()));
+        self.seen = Some(layout);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || save_job(drive, tx));
+        self.copy_rx = Some(rx);
+        self.copying = true;
+        self.error = None;
+        self.progress = 0.0;
+        cx.notify();
+    }
+
+    fn start_back(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(drive), Some(saved)) = (self.drive.clone(), self.saved.clone()) else { return };
+        log::line(&format!("pressed Put files back: {} files", saved.count()));
+        // Restore ends here; a jailbreak goes on to the menu and apps on the same drive.
+        let eject = self.action == Action::Restore;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || back_job(drive, saved, eject, tx));
+        self.copy_rx = Some(rx);
+        self.copying = true;
+        self.error = None;
+        self.progress = 0.0;
+        cx.notify();
+    }
+
+    /// The OS ERROR rescue: frees the calculator's USB so the next write can get in.
+    fn start_rescue(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        log::line("pressed Rescue");
+        self.error = None;
+        self.fail = None;
+        self.cut_off = false;
+        self.rescuing = true;
+        self.writing = false;
+        self.wiping = false;
+        self.progress = 0.0;
+        self.flashing = true;
+        self.flash_rx = Some(device::start_rescue());
+        cx.notify();
+    }
+
+    fn toggle_storage(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.storage_on = !self.storage_on;
+        log::line(&format!("storage unlock ticked: {}", self.storage_on));
+        cx.notify();
     }
 
     fn on_up(&mut self, m: UpMsg) {
@@ -660,17 +1018,11 @@ impl Installer {
     }
 
     fn start_jailbreak(&mut self, e: &ClickEvent, w: &mut Window, cx: &mut Context<Self>) {
-        self.apps_only = false;
-        self.up_mode = false;
-        self.action = Action::Jailbreak;
-        self.start_flash(e, w, cx);
+        self.begin(Action::Jailbreak, e, w, cx);
     }
 
     fn start_restore(&mut self, e: &ClickEvent, w: &mut Window, cx: &mut Context<Self>) {
-        self.apps_only = false;
-        self.up_mode = false;
-        self.action = Action::Restore;
-        self.start_flash(e, w, cx);
+        self.begin(Action::Restore, e, w, cx);
     }
 
     /// Runs `self.action`. Also the retry after an error, which repeats the same action.
@@ -683,10 +1035,13 @@ impl Installer {
         self.model = None;
         self.kit = None;
         self.writing = false;
+        self.wiping = false;
         self.progress = 0.0;
         self.flashing = true;
-        log::line(&format!("pressed {}", self.action.label()));
-        self.flash_rx = Some(device::start_flash(self.action));
+        self.rescuing = false;
+        let job = self.job();
+        log::line(&format!("pressed {} ({})", self.action.label(), job.arg()));
+        self.flash_rx = Some(device::start_flash(job));
         cx.notify();
     }
 
@@ -710,6 +1065,22 @@ impl Installer {
 
     fn start_add_apps(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.add_apps();
+        cx.notify();
+    }
+
+    /// Unlock Exam Mode: CASIO's own exit. The calc is in USB Flash / Unlock Exam Mode; a file is written and
+    /// read back, then removed, and the drive ejected: the calc restarts out of Exam Mode.
+    fn start_unlock(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        log::line("pressed Unlock Exam Mode");
+        self.unlock_mode = true;
+        self.apps_only = false;
+        self.up_mode = false;
+        self.error = None;
+        self.progress = 0.0;
+        let (tx, rx) = channel();
+        std::thread::spawn(move || unlock_job(tx));
+        self.copy_rx = Some(rx);
+        self.copying = true;
         cx.notify();
     }
 
@@ -758,13 +1129,30 @@ impl Installer {
     fn reset(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         log::line("pressed Start over / Back");
         self.error = None;
-        self.fail = None;
         self.cut_off = false;
         self.eject_only = false;
+        if self.broken.is_some() && self.saved.is_some() {
+            // The files are only on this computer now: this run goes on until they're back.
+            self.fail = None;
+            self.step = Step::Ready;
+            cx.notify();
+            return;
+        }
+        if matches!(self.step, Step::Intro | Step::Flash | Step::Files | Step::Ready) {
+            // Nothing was written: the backup folder stays on the computer, but this run forgets it.
+            self.saved = None;
+            self.seen = None;
+            self.asked_files = false;
+            self.step = Step::Connect;
+        }
+        self.fail = None;
         if self.step == Step::Flash || (self.step == Step::Apps && self.apps_only) || self.step == Step::Update {
             self.step = Step::Connect;
             self.apps_only = false;
             self.up_mode = false;
+        }
+        if self.step == Step::Connect {
+            self.unlock_mode = false;
         }
         cx.notify();
     }
@@ -883,24 +1271,59 @@ impl Installer {
     }
 }
 
-fn flash_error(why: Why, text: &str, action: Action) -> (String, String) {
+/// Where the calculator's files are, for every screen that comes while they're only on this computer.
+fn files_safe(saved: Option<&Saved>) -> String {
+    saved.map_or(String::new(), |s| format!(" Your files are safe in {}.", s.folder.display()))
+}
+
+/// After a failure that changed nothing itself: what an earlier one left.
+fn still(broken: Option<Why>) -> &'static str {
+    match broken {
+        Some(Why::WipeCut) => " From the try before: the calculator has its old OS, and its storage is empty.",
+        Some(_) => " From the try before: the calculator still has no complete OS.",
+        None => "",
+    }
+}
+
+fn flash_error(why: Why, text: &str, action: Action, saved: Option<&Saved>) -> (String, String) {
     let go = action.label();
+    let safe = files_safe(saved);
+    let at = || text.split_once("% ").unwrap_or((text.trim_end_matches('%'), ""));
     let (h, b) = match why {
         Why::WrongMode => (
             "That's not OS Update mode.".to_string(),
             "Unplug the cable, plug it back in, and choose OS Update on the calculator.".to_string(),
         ),
-        Why::Refused => ("Not supported.".into(), text.to_string()),
-        Why::OsError => (
-            "OS ERROR screen.".into(),
-            "The calculator is on its OS ERROR screen, and this app can't flash from there yet. Leave the calculator as it is, don't press its keys, and get help."
+        Why::Refused | Why::NeedFiles => ("Not supported.".into(), text.to_string()),
+        Why::Exam => (
+            "The calculator is in Exam Mode.".into(),
+            "Writing an OS would end it, so nothing was written. To leave Exam Mode, unplug the cable, plug it back in, choose USB Flash / Unlock Exam Mode, and press Unlock Exam Mode on the first screen. Then start again."
                 .into(),
         ),
+        Why::OsError if text == device::RESCUED => (
+            "Rescue sent.".into(),
+            format!("The calculator's screen doesn't react now; that's right. Unplug the cable and press RESTART on the back: it shows OS ERROR again. Plug the cable in and press {go} within a minute. If it shows anything else, press RESTART while holding HOME, 4 and AC, let go after 2 seconds, then press 9 for 2 seconds and × for 2 seconds.{safe}"),
+        ),
+        Why::OsError if !text.is_empty() && !text.contains("OS ERROR mode") => (
+            "The rescue didn't get through.".into(),
+            format!("The calculator has no working OS, and nothing has changed on it. Unplug the cable, press RESTART on the back so it shows OS ERROR, plug the cable in and press Rescue again.{safe} ({text})"),
+        ),
+        Why::OsError => (
+            "OS ERROR screen.".into(),
+            format!("The calculator has no working OS, but it can be saved. Unplug the cable, plug it back in, and press Rescue: it clears a fault that blocks the cable on this screen. Nothing is erased.{safe}"),
+        ),
+        Why::WipeCut => {
+            let (pct, why) = at();
+            (
+                format!("Stopped at {pct}%, before the OS."),
+                format!("The calculator still has the OS it had, but its storage was being blanked and is empty.{safe} Unplug the cable. If the calculator says \"one moment please\", let it finish; if it says File System ERROR, choose Initialize All. Plug it back in, choose OS Update, and press {go} again. ({why})"),
+            )
+        }
         Why::CutOff => {
-            let (pct, why) = text.split_once("% ").unwrap_or((text.trim_end_matches('%'), ""));
+            let (pct, why) = at();
             (
                 format!("The write stopped at {pct}%."),
-                format!("The calculator needs a full write now. Don't restart it. Plug the cable back in and press {go} again. ({why})"),
+                format!("The calculator has no complete OS now and needs a full write.{safe} Don't restart it. Plug the cable back in and press {go} again. If it does restart and shows OS ERROR, plug it in and press {go}: the app takes it from there. ({why})"),
             )
         }
         Why::NoAuth => (
@@ -909,10 +1332,114 @@ fn flash_error(why: Why, text: &str, action: Action) -> (String, String) {
         ),
         Why::Before => (
             "Stopped. Nothing was written.".into(),
-            format!("Unplug the cable, plug it back in, choose OS Update, and press {go}. ({text})"),
+            format!("Unplug the cable, plug it back in, choose OS Update, and press {go}.{safe} ({text})"),
         ),
     };
     (h, b)
+}
+
+/// Save files didn't finish. Nothing on the calculator has changed, and nothing will until it does.
+fn save_failed(f: files::Fail) -> CopyMsg {
+    const SAME: &str = "Nothing was written: the calculator is as it was.";
+    let (h, b, log) = match f {
+        files::Fail::Read(name, e) => (
+            "A file on the calculator can't be read.",
+            format!("{name}: {e}. {SAME} Unplug the cable, plug it back in, choose USB Flash and try again. If it's always this file, delete it from the calculator (or copy it off by hand), then try again."),
+            format!("read: {e}"),
+        ),
+        files::Fail::Computer(e) => (
+            "Couldn't save the files on this computer.",
+            format!("{SAME} Check that there's free space in {}, then press OK and try again. ({e})", files::place().display()),
+            format!("computer: {e}"),
+        ),
+        f => ("Couldn't save the files.", format!("{SAME} ({f:?})"), "unexpected".into()),
+    };
+    CopyMsg::FilesFailed(h.into(), b, log)
+}
+
+/// Putting the files back didn't finish. The OS is on and works; what's missing is in `from`.
+fn back_failed(f: files::Fail, from: &std::path::Path) -> CopyMsg {
+    let by_hand = format!("Or copy everything in {} onto the calculator's drive yourself.", from.display());
+    let (h, b, log) = match f {
+        files::Fail::Changed(name) => (
+            "A saved file has changed.",
+            format!("The copy of {name} on this computer isn't the one that was saved. Nothing was copied. The new OS is on the calculator and works. {by_hand}"),
+            "a saved file changed".to_string(),
+        ),
+        files::Fail::NoSpace { need, free } => (
+            "Not enough space.",
+            format!("The files need {} and the calculator has {} free. Nothing was copied. The new OS is on the calculator and works. Delete something from its drive, then press OK and try again. {by_hand}", mb(need), mb(free)),
+            format!("needs {need}, {free} free"),
+        ),
+        files::Fail::Write(name, e) | files::Fail::Read(name, e) => (
+            "Couldn't put all the files back.",
+            format!("It stopped at {name}. The new OS is on the calculator and works; your files are all still on this computer. Unplug the cable, plug it back in, choose USB Flash, press OK and then Put files back: it carries on where it stopped. {by_hand} ({e})"),
+            format!("write: {e}"),
+        ),
+        files::Fail::Computer(e) => ("Couldn't put the files back.", format!("{by_hand} ({e})"), format!("computer: {e}")),
+    };
+    CopyMsg::FilesFailed(h.into(), b, log)
+}
+
+/// Save files, on its own thread: copy everything off, check it, eject.
+fn save_job(drive: Drive, tx: std::sync::mpsc::Sender<CopyMsg>) {
+    let root = match storage::mount(&drive) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = tx.send(save_failed(files::Fail::Read("The calculator's storage".into(), e.to_string())));
+            return;
+        }
+    };
+    let mut progress = |n: u64, t: u64| {
+        let _ = tx.send(CopyMsg::Progress(n as usize, t as usize));
+    };
+    // "2026-12-09 22:04:31.123" -> "2026-12-09 22-04"
+    let stamp = log::stamp()[..16].replace(':', "-");
+    match files::save(&root, &files::place(), &stamp, &mut progress) {
+        Ok(s) => {
+            // Only read from, so a drive that won't eject is no reason to stop.
+            if let Err(e) = storage::eject(&drive) {
+                log::line(&format!("files saved; eject: {e}"));
+            }
+            let _ = tx.send(CopyMsg::Saved(s));
+        }
+        Err(f) => {
+            let _ = tx.send(save_failed(f));
+        }
+    }
+}
+
+/// Files back, on its own thread. Ejects only when nothing more is copied after it.
+fn back_job(drive: Drive, saved: Saved, eject: bool, tx: std::sync::mpsc::Sender<CopyMsg>) {
+    let root = match storage::mount(&drive) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = tx.send(back_failed(files::Fail::Write("the calculator's storage, which didn't open".into(), e.to_string()), &saved.files()));
+            return;
+        }
+    };
+    let mut progress = |n: u64, t: u64| {
+        let _ = tx.send(CopyMsg::Progress(n as usize, t as usize));
+    };
+    if let Err(f) = files::put_back(&saved, &root, storage::free(&root), &mut || storage::reread(&drive), &mut progress) {
+        let _ = tx.send(back_failed(f, &saved.files()));
+        return;
+    }
+    if !eject {
+        let _ = tx.send(CopyMsg::Back);
+        return;
+    }
+    let _ = tx.send(CopyMsg::Ejecting);
+    if let Err(e) = storage::eject(&drive) {
+        // The files are on and checked: pressing the button again finds them there and only ejects.
+        let _ = tx.send(CopyMsg::FilesFailed(
+            "Couldn't eject.".into(),
+            format!("Your files are back on the calculator. Close any window showing them, press OK, then Put files back: it only ejects now. ({e})"),
+            format!("eject: {e}"),
+        ));
+        return;
+    }
+    let _ = tx.send(CopyMsg::Done);
 }
 
 /// The cable route is dropped for the rest of the session after these, with this reason.
@@ -1058,6 +1585,63 @@ fn no_space(need: u64, free: u64) -> CopyMsg {
     )
 }
 
+/// Unlock Exam Mode, on its own thread: find the drive, write a small file and read it back from the calc
+/// (remount), remove it, eject and power off. CASIO's exit: "copy or delete any file, then end the connection".
+fn unlock_job(tx: std::sync::mpsc::Sender<CopyMsg>) {
+    use std::io::Write;
+    const AGAIN: &str = "Unplug the cable, plug it back in, choose USB Flash / Unlock Exam Mode on the calculator, and press Unlock Exam Mode.";
+    let fail = |h: &str, e: String| {
+        log::line(&format!("unlock: FAILED: {h} ({e})"));
+        let _ = tx.send(CopyMsg::Failed(h.into(), format!("{AGAIN} ({e})"), false));
+    };
+    let t0 = std::time::Instant::now();
+    let ms = || t0.elapsed().as_millis();
+    log::line("unlock: pressed Unlock Exam Mode, waiting for the calc's drive (up to 20 s)");
+    let mut drive = None;
+    for _ in 0..40 {
+        if let Some(d) = storage::find() {
+            drive = Some(d);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let Some(drive) = drive else { return fail("The calculator's storage didn't show up.", "no drive".into()) };
+    log::line(&format!("unlock: drive {drive:?} after {} ms", ms()));
+    let root = match storage::mount(&drive) {
+        Ok(r) => r,
+        Err(e) => return fail("Couldn't open the calculator's storage.", e.to_string()),
+    };
+    log::line(&format!("unlock: mounted at {} after {} ms, {} bytes free", root.display(), ms(), storage::free(&root)));
+    const NAME: &str = "EXAMUNLK.TXT";
+    const DATA: &[u8] = b"Casio Unlocked: Exam Mode unlock\r\n";
+    let wrote = (|| -> anyhow::Result<()> {
+        let mut f = std::fs::File::create(root.join(NAME))?;
+        f.write_all(DATA)?;
+        f.sync_all()?;
+        drop(f);
+        storage::sync_dir(&root);
+        log::line(&format!("unlock: wrote and synced {NAME} ({} bytes) at {} ms", DATA.len(), ms()));
+        let back = storage::reread(&drive)?;
+        anyhow::ensure!(std::fs::read(back.join(NAME))? == DATA, "the file didn't read back the same");
+        log::line(&format!("unlock: remounted at {}, {NAME} reads back the same at {} ms", back.display(), ms()));
+        std::fs::remove_file(back.join(NAME))?;
+        storage::sync_dir(&back);
+        log::line(&format!("unlock: deleted {NAME} and synced at {} ms", ms()));
+        Ok(())
+    })();
+    if let Err(e) = wrote {
+        return fail("Couldn't write to the calculator.", e.to_string());
+    }
+    let _ = tx.send(CopyMsg::Progress(1, 1));
+    let _ = tx.send(CopyMsg::Ejecting);
+    log::line("unlock: ejecting");
+    if let Err(e) = storage::eject(&drive) {
+        return fail("Couldn't eject.", e.to_string());
+    }
+    log::line(&format!("unlock: ejected at {} ms; the calc should restart out of Exam Mode now", ms()));
+    let _ = tx.send(CopyMsg::Done);
+}
+
 /// Mount, check space, copy, eject, power off. Runs on its own thread.
 fn copy_job(drive: Drive, plan: Vec<(&'static str, &'static str)>, eject_only: bool, tx: std::sync::mpsc::Sender<CopyMsg>) {
     let fail = |h: &str, b: String, eject_only: bool| {
@@ -1143,7 +1727,19 @@ impl Installer {
             return (h.clone(), b.clone(), None);
         }
         let none = None;
+        if self.unlock_mode && self.copying {
+            return (
+                "Unlocking Exam Mode.".into(),
+                "Writing to the calculator, then ejecting it. Keep the cable in.".into(),
+                Some(self.progress),
+            );
+        }
         match self.step {
+            Step::Connect if self.storage_on => (
+                "Storage unlock is ticked.".into(),
+                "It's EXPERIMENTAL. Press Jailbreak to see what it does; nothing starts yet.".into(),
+                none,
+            ),
             Step::Connect => match &self.usb {
                 Usb::None => (
                     "Plug in the calculator.".into(),
@@ -1152,7 +1748,7 @@ impl Installer {
                 ),
                 Usb::Storage => (
                     "USB Flash mode.".into(),
-                    "Press Add apps or Update CG100+. To jailbreak or restore, unplug the cable, plug it back in, and choose OS Update.".into(),
+                    "Press Add apps or Update CG100+. In Exam Mode, choose USB Flash / Unlock Exam Mode and press Unlock Exam Mode. To jailbreak or restore, unplug the cable, plug it back in, and choose OS Update.".into(),
                     none,
                 ),
                 Usb::Link => (
@@ -1171,6 +1767,15 @@ impl Installer {
                     none,
                 ),
             },
+            Step::Intro => (
+                "Make the storage 15 MB.".into(),
+                "It goes from 4.7 MB to 15 MB. You plug the calculator in 3 times, and it takes about 15 to 20 minutes. Charge it first and keep your own copy of your files. It's barely tested: if it goes wrong, the calculator may not start until it's rescued.".into(),
+                none,
+            ),
+            Step::Files => self.files_screen(),
+            Step::Ready => self.ready_screen(),
+            Step::PutBack => self.back_screen(),
+            Step::Flash if self.rescuing => ("Sending the rescue.".into(), "Keep the cable in.".into(), Some(0.0)),
             Step::Flash => {
                 let mut who = vec![];
                 if let Some(v) = &self.version {
@@ -1181,6 +1786,7 @@ impl Installer {
                 }
                 if let Some(k) = self.kit {
                     who.push(match self.action {
+                        Action::Jailbreak if self.storage_on => format!("to {} with the add-in menu and 15 MB storage", k.os_label()),
                         Action::Jailbreak => format!("to {} with the add-in menu", k.os_label()),
                         Action::Restore => format!("to Casio's stock {}", k.os_label()),
                     });
@@ -1188,6 +1794,7 @@ impl Installer {
                 let who = if who.is_empty() { "Reading the calculator.".to_string() } else { who.join(", ") + "." };
                 if self.writing {
                     let h = match self.action {
+                        _ if self.wiping => "Clearing the storage.",
                         Action::Jailbreak => "Jailbreaking.",
                         Action::Restore => "Restoring stock OS.",
                     };
@@ -1248,9 +1855,15 @@ impl Installer {
             Step::Done if self.action == Action::Restore => (
                 "Stock OS restored.".into(),
                 format!(
-                    "Unplug the cable. SETTINGS, System, Version should show {}. {RESTORE_NOTE}",
-                    self.kit.map_or("02.xx", |k| k.os_label())
+                    "Unplug the cable. SETTINGS, System, Version should show {}. {RESTORE_NOTE}{}",
+                    self.kit.map_or("02.xx", |k| k.os_label()),
+                    self.kept_line()
                 ),
+                none,
+            ),
+            Step::Done if self.unlock_mode => (
+                "Exam Mode unlock sent.".into(),
+                "The calculator restarts and leaves Exam Mode. If its Exam Mode light still flashes, plug it in again, choose USB Flash / Unlock Exam Mode, and press Unlock Exam Mode once more.".into(),
                 none,
             ),
             Step::Done if self.apps_only => (
@@ -1260,10 +1873,161 @@ impl Installer {
             ),
             Step::Done => (
                 "Done.".into(),
-                "Unplug the cable. On the calculator press HOME, then TOOLS, to open the add-in menu.".into(),
+                format!("Unplug the cable. On the calculator press HOME, then TOOLS, to open the add-in menu.{}", self.kept_line()),
                 none,
             ),
         }
+    }
+}
+
+/// "5 files, 2.1 MB"
+fn count_mb(count: usize, bytes: u64) -> String {
+    format!("{count} file{}, {}", if count == 1 { "" } else { "s" }, mb(bytes))
+}
+
+/// The steps around a write that changes the storage layout.
+impl Installer {
+    fn files_screen(&self) -> (String, String, Option<f32>) {
+        if self.copying {
+            return (
+                "Copying your files off.".into(),
+                "Each file is read twice to be sure it's right. Nothing on the calculator changes. Keep the cable in.".into(),
+                Some(self.progress),
+            );
+        }
+        let size = |l: Layout| if l == Layout::Big { "15 MB" } else { "4.7 MB" };
+        let (Some(_), Some(l)) = (&self.drive, &self.look) else {
+            if self.drive.is_some() {
+                let b = self.look_err.as_ref().map_or("Reading the calculator's storage.".to_string(), |e| {
+                    format!("Couldn't read the calculator's storage: {e}. Nothing was written. Unplug the cable, plug it back in, and choose USB Flash.")
+                });
+                return ("USB Flash mode.".into(), b, None);
+            }
+            let why = if self.asked_files {
+                format!("This write changes the calculator's storage to {}, and that clears it. Nothing has been written yet: your files are copied to this computer first, and put back after. ", size(self.want()))
+            } else {
+                "Your files are copied to this computer first. ".into()
+            };
+            let how = if self.usb == Usb::None { "Plug in the calculator and" } else { "Unplug the cable, plug it back in, and" };
+            return ("First, your files.".into(), format!("{why}{how} choose USB Flash on its screen."), None);
+        };
+        let n = count_mb(l.count(), l.files.iter().map(|e| e.size).sum());
+        if l.layout() == self.want() {
+            return (
+                "Your files can stay.".into(),
+                format!("The storage is already {}, so this write doesn't touch it ({n}).", size(self.want())),
+                None,
+            );
+        }
+        if let Err((used, holds)) = self.fits(l) {
+            return (
+                "Your files won't fit.".into(),
+                format!(
+                    "They take {}, and after this write the storage holds {}. Nothing was written. Delete or move some files and plug the calculator back in{}",
+                    mb(used),
+                    mb(holds),
+                    if self.action == Action::Jailbreak { ", or go Back and tick Storage unlock (EXPERIMENTAL) to keep 15 MB." } else { "." }
+                ),
+                None,
+            );
+        }
+        let keep = if self.action == Action::Jailbreak && !self.storage_on && l.layout() == Layout::Big {
+            " To keep 15 MB, go Back and tick Storage unlock (EXPERIMENTAL)."
+        } else {
+            ""
+        };
+        (
+            "Copy your files off.".into(),
+            format!(
+                "{n}. They go to a new folder in {}. The write clears the calculator's storage and makes it {}; then they're put back.{keep}",
+                files::place().display(),
+                size(self.want())
+            ),
+            None,
+        )
+    }
+
+    fn ready_screen(&self) -> (String, String, Option<f32>) {
+        let (h, files, mins) = match &self.saved {
+            Some(s) => (
+                "Files saved.",
+                format!("{} in {}. ", count_mb(s.count(), s.list.iter().map(|e| e.size).sum()), s.folder.display()),
+                "about 8 minutes",
+            ),
+            None => ("Ready.", String::new(), "about 3 minutes"),
+        };
+        if self.usb == Usb::Update {
+            ("Ready to write.".into(), format!("{files}Press {}. It takes {mins}; keep the cable in.", self.action.label()), None)
+        } else {
+            (h.into(), format!("{files}Now unplug the cable, plug it back in, and choose OS Update."), None)
+        }
+    }
+
+    fn back_screen(&self) -> (String, String, Option<f32>) {
+        if self.copying {
+            return ("Putting your files back.".into(), "Each file is checked after it's copied. Keep the cable in.".into(), Some(self.progress));
+        }
+        let Some(s) = &self.saved else { return ("Done.".into(), String::new(), None) };
+        let n = count_mb(s.count(), s.list.iter().map(|e| e.size).sum());
+        match (&self.drive, &self.look, &self.look_err) {
+            (None, ..) => (
+                "The OS is on. Next, your files.".into(),
+                format!(
+                    "The calculator restarts and says \"one moment please\" for about 20 seconds. Wait until that's gone, then unplug the cable, plug it back in, and choose USB Flash. Your files are safe in {}.",
+                    s.folder.display()
+                ),
+                None,
+            ),
+            (_, None, Some(e)) => (
+                "USB Flash mode.".into(),
+                format!("Couldn't read the calculator's storage: {e}. Unplug the cable, plug it back in, and choose USB Flash. Your files are safe in {}.", s.folder.display()),
+                None,
+            ),
+            (_, None, None) => ("USB Flash mode.".into(), "Reading the calculator's storage.".into(), None),
+            (_, Some(l), _) => {
+                ("Put your files back.".into(), format!("{n}, from {}. The storage is {} now.", s.folder.display(), mb(l.total)), None)
+            }
+        }
+    }
+
+    /// On the Done screen: the backup is still there.
+    fn kept_line(&self) -> String {
+        self.kept.as_ref().map_or(String::new(), |k| {
+            format!(" Your files are back on it. The copy in {} isn't needed any more; delete it when you like.", k.display())
+        })
+    }
+
+    /// The tick under Jailbreak on the first screen.
+    fn storage_tick(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let on = self.storage_on;
+        div()
+            .id("storage")
+            .flex()
+            .gap(px(10.))
+            .pl(px(138.))
+            .cursor_pointer()
+            .on_click(cx.listener(Self::toggle_storage))
+            .child(
+                div()
+                    .mt(px(3.))
+                    .flex_none()
+                    .size(px(14.))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(if on { rgb(RED) } else { rgb(0xffffff) })
+                    .when(on, |d| d.bg(rgb(RED))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .child("Storage unlock (EXPERIMENTAL, 15 MB)")
+                    .child(div().text_size(px(13.)).line_height(px(18.)).text_color(rgb(GREY)).child(
+                        "Your files are copied to this computer and put back after. Only for model 876 on 02.20.",
+                    )),
+            )
     }
 }
 
@@ -1506,7 +2270,29 @@ impl Render for Installer {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (headline, body, bar) = self.screen();
 
-        let shown: &[(Step, &str)] = if self.up_mode && self.step != Step::Connect {
+        // A write with the files around it, from the moment that's known.
+        let around = self.step != Step::Connect
+            && (self.job().storage || self.saved.is_some() || self.kept.is_some() || (self.step == Step::Files) || (self.step == Step::Ready));
+        let shown: &[(Step, &str)] = if around && self.action == Action::Restore {
+            &[
+                (Step::Connect, "Connect"),
+                (Step::Files, "Save files"),
+                (Step::Flash, "Restore"),
+                (Step::PutBack, "Files back"),
+                (Step::Done, "Done"),
+            ]
+        } else if around {
+            &[
+                (Step::Connect, "Connect"),
+                (Step::Files, "Save files"),
+                (Step::Flash, "Flash"),
+                (Step::PutBack, "Files back"),
+                (Step::Apps, "Apps"),
+                (Step::Done, "Done"),
+            ]
+        } else if self.unlock_mode {
+            &[(Step::Connect, "Connect"), (Step::Done, "Done")]
+        } else if self.up_mode && self.step != Step::Connect {
             &[(Step::Connect, "Connect"), (Step::Update, "Update"), (Step::Done, "Done")]
         } else if self.apps_only && self.step != Step::Connect {
             &[(Step::Connect, "Connect"), (Step::Apps, "Apps"), (Step::Done, "Done")]
@@ -1519,7 +2305,7 @@ impl Render for Installer {
             shown.iter().map(
                 |&(s, label)| {
                     let d = div().child(label);
-                    if s == self.step {
+                    if s == self.step || (s == Step::Flash && self.step == Step::Ready) || (s == Step::Connect && self.step == Step::Intro) {
                         d.text_color(rgb(RED)).font_weight(FontWeight::SEMIBOLD)
                     } else {
                         d.text_color(white())
@@ -1537,7 +2323,7 @@ impl Render for Installer {
             (self.step == Step::Update && self.error.is_none() && !self.copying && self.up_rx.is_none()).then(|| self.update_lines());
 
         // First screen: what each action does, in plain words.
-        let choices = (self.step == Step::Connect && self.error.is_none()).then(|| {
+        let choices = (self.step == Step::Connect && self.error.is_none() && !self.copying).then(|| {
             let row = |name: &'static str, what: String| {
                 div()
                     .flex()
@@ -1553,8 +2339,13 @@ impl Render for Installer {
                 .flex_col()
                 .gap(px(6.))
                 .child(row("Jailbreak", "Installs the add-in menu. Open it with HOME, then TOOLS.".into()))
+                .child(self.storage_tick(cx))
                 .child(row("Restore stock OS", restore_line()))
                 .child(row("Add apps", "Copies games and apps to a calculator that's already jailbroken. Choose USB Flash for this.".into()))
+                .child(row(
+                    "Unlock Exam Mode",
+                    "Takes the calculator out of CASIO's Exam Mode, the official way over the cable. Choose USB Flash / Unlock Exam Mode for this.".into(),
+                ))
                 .child(row(
                     "Update CG100+",
                     format!(
@@ -1565,11 +2356,50 @@ impl Render for Installer {
         });
 
         let self_up = self.self_up_line(cx);
+        // Over every step of the storage unlock, its errors and its Done screen.
+        let experimental = (self.job().storage && self.step != Step::Connect).then(|| {
+            div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(RED)).child("EXPERIMENTAL: storage unlock")
+        });
+        let intro = (self.step == Step::Intro).then(|| {
+            let row = |n: &'static str, mode: &'static str, what: &'static str| {
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .child(div().w(px(14.)).flex_none().child(n))
+                    .child(div().w(px(90.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(mode))
+                    .child(div().flex_1().min_w_0().child(what))
+            };
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(row("1", "USB Flash", "Your files are copied to this computer."))
+                .child(row("2", "OS Update", "The calculator's storage is cleared and the new OS is written."))
+                .child(row("3", "USB Flash", "Your files are put back on the calculator."))
+                .child(div().pt(px(4.)).text_size(px(14.)).line_height(px(20.)).child("Your files are kept on this computer too. The app says when to plug in and what to choose."))
+        });
+        let folder = self.saved.as_ref().map(|s| s.folder.clone()).or_else(|| self.kept.clone()).filter(|_| !self.flashing && !self.copying);
         let action: Option<gpui::Stateful<gpui::Div>> = if self.flashing || self.copying || self.up_rx.is_some() {
             None
         } else if self.error.is_some() {
-            let retry = !matches!(self.fail, Some(Why::OsError) | Some(Why::Refused));
+            // After a rescue the next step is the write itself.
+            let retry = self.cut_off || !matches!(self.fail, Some(Why::OsError) | Some(Why::Refused) | Some(Why::Exam));
+            let rescue = matches!(self.fail, Some(Why::OsError)) || (self.rescuing && !self.cut_off);
             match self.step {
+                Step::Flash if rescue && !self.cut_off => {
+                    let r = button("rescue", "Rescue");
+                    let r = if self.usb == Usb::Update { r.on_click(cx.listener(Self::start_rescue)) } else { dim(r) };
+                    Some(
+                        div()
+                            .id("actions")
+                            .flex()
+                            .gap(px(12.))
+                            .child(button_outline("back", "Start over").on_click(cx.listener(Self::reset)))
+                            .child(r),
+                    )
+                }
                 Step::Flash if retry && self.usb == Usb::Update => {
                     Some(button("flash", self.action.label()).on_click(cx.listener(Self::start_flash)))
                 }
@@ -1578,11 +2408,14 @@ impl Render for Installer {
                 Step::Apps if self.eject_only => {
                     Some(button("eject", "Eject").on_click(cx.listener(Self::start_copy)))
                 }
+                // Back to the same step, where the button is.
+                Step::Files | Step::PutBack => Some(button("ok", "OK").on_click(cx.listener(Self::dismiss))),
                 // Back to the picker, where Copy is (after a space refusal the picks need changing).
                 Step::Apps => Some(button("ok", "OK").on_click(cx.listener(Self::dismiss))),
                 Step::Update if self.eject_only => Some(button("eject", "Eject").on_click(cx.listener(Self::start_update))),
                 // Back to the Update screen, which now says which route is left.
                 Step::Update => Some(button("ok", "OK").on_click(cx.listener(Self::dismiss))),
+                Step::Connect if self.unlock_mode => Some(button("ok", "OK").on_click(cx.listener(Self::reset))),
                 _ => None,
             }
         } else {
@@ -1595,6 +2428,7 @@ impl Render for Installer {
                     let restore = button_outline("restore", Action::Restore.label());
                     let add = button_outline("addapps", "Add apps");
                     let upd = button_outline("update", "Update CG100+");
+                    let unl = button_outline("unlock", "Unlock Exam Mode");
                     let upd_lit = free && matches!(self.usb, Usb::Storage | Usb::Link);
                     let jb = button("jailbreak", Action::Jailbreak.label());
                     Some(
@@ -1602,10 +2436,17 @@ impl Render for Installer {
                             .id("actions")
                             .flex()
                             .gap(px(12.))
-                            .child(if update { restore.on_click(cx.listener(Self::start_restore)) } else { dim(restore) })
+                            // USB Flash mode: Restore can't run there, so its place holds Unlock Exam Mode.
+                            .child(if flash {
+                                unl.on_click(cx.listener(Self::start_unlock))
+                            } else if update {
+                                restore.on_click(cx.listener(Self::start_restore))
+                            } else {
+                                dim(restore)
+                            })
                             .child(if flash { add.on_click(cx.listener(Self::start_add_apps)) } else { dim(add) })
                             .child(if upd_lit { upd.on_click(cx.listener(Self::start_update_screen)) } else { dim(upd) })
-                            .child(if update { jb.on_click(cx.listener(Self::start_jailbreak)) } else { dim(jb) }),
+                            .child(if update || (free && self.storage_on) { jb.on_click(cx.listener(Self::start_jailbreak)) } else { dim(jb) }),
                     )
                 }
                 Step::Apps => {
@@ -1621,6 +2462,33 @@ impl Render for Installer {
                     } else {
                         copy
                     })
+                }
+                Step::Intro => Some(
+                    div()
+                        .id("actions")
+                        .flex()
+                        .gap(px(12.))
+                        .child(button_outline("back", "Back").on_click(cx.listener(Self::reset)))
+                        .child(button("start", "Start").on_click(cx.listener(Self::start_storage))),
+                ),
+                Step::Files | Step::Ready => {
+                    let back = button_outline("back", "Back").on_click(cx.listener(Self::reset));
+                    let go = if self.step == Step::Ready {
+                        let b = button("flash", self.action.label());
+                        if self.usb == Usb::Update { b.on_click(cx.listener(Self::start_flash)) } else { dim(b) }
+                    } else {
+                        let look = self.look.as_ref().filter(|_| self.drive.is_some());
+                        let same = look.is_some_and(|l| l.layout() == self.want());
+                        let b = button("save", if same { "Next" } else { "Copy files off" });
+                        if look.is_some_and(|l| same || self.fits(l).is_ok()) { b.on_click(cx.listener(Self::start_save)) } else { dim(b) }
+                    };
+                    // Once the calculator's been cleared there's no way back, only on.
+                    let done = self.broken.is_some() && self.saved.is_some();
+                    Some(div().id("actions").flex().gap(px(12.)).when(!done, |d| d.child(back)).child(go))
+                }
+                Step::PutBack => {
+                    let b = button("putback", "Put files back");
+                    Some(if self.drive.is_some() && self.look.is_some() { b.on_click(cx.listener(Self::start_back)) } else { dim(b) })
                 }
                 Step::Update => {
                     let go = button("go", "Update");
@@ -1671,6 +2539,7 @@ impl Render for Installer {
                     .flex_col()
                     .justify_center()
                     .gap(px(10.))
+                    .children(experimental)
                     .child(
                         div()
                             .text_size(px(26.))
@@ -1685,6 +2554,7 @@ impl Render for Installer {
                             p.display()
                         ))
                     }))
+                    .children(intro.map(|t| div().pt(px(6.)).child(t)))
                     .children(choices.map(|c| div().pt(px(10.)).child(c)))
                     .children(self_up.map(|t| div().pt(px(8.)).child(t)))
                     .children(picker.map(|t| div().pt(px(6.)).child(t)))
@@ -1704,6 +2574,7 @@ impl Render for Installer {
                         (self.error.is_some() && log::path().is_some())
                             .then(|| button_outline("log", "Show log").on_click(|_, _, _| log::show())),
                     )
+                    .children(folder.map(|f| button_outline("folder", "Show folder").on_click(move |_, _, _| log::open_folder(&f))))
                     .children(action),
             )
     }

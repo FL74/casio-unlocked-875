@@ -2,7 +2,9 @@
 
 mod apps;
 mod device;
+mod files;
 mod job;
+mod layout;
 mod link;
 mod log;
 mod lz;
@@ -26,9 +28,10 @@ casio-unlocked version    prints its version (the self-update runs it on a new b
 casio-unlocked latest FILE
                           reads a latest.json as the self-update does: this platform's entry
 casio-unlocked info       live, read-only: handshake and OS version, then ends the session
-casio-unlocked dryrun [restore]
-                          live, no write: uploads the flasher, reads model ID, picks the
-                          jailbreak (or stock OS) image, runs every check, stops";
+casio-unlocked dryrun [restore|storage]
+                          live, no write: uploads the flasher, reads model ID, Exam Mode and
+                          storage layout, picks the jailbreak (or stock OS, or storage unlock)
+                          image, runs every check, stops";
 
 /// The release exe is a GUI app; give the command-line modes a console to print to.
 #[cfg(windows)]
@@ -79,10 +82,14 @@ fn main() {
             log::helper();
             device::helper_main(args.get(1).map(|s| s.as_str()))
         }
-        Some("info") => device::cli(proto::Stage::Info, payload::Action::Jailbreak),
+        Some("info") => device::cli(proto::Stage::Info, job::Job::plain(payload::Action::Jailbreak)),
         Some("dryrun") => match args.get(1).map(|s| s.as_str()) {
-            None => device::cli(proto::Stage::Readback, payload::Action::Jailbreak),
-            Some("restore") => device::cli(proto::Stage::Readback, payload::Action::Restore),
+            None => device::cli(proto::Stage::Readback, job::Job::plain(payload::Action::Jailbreak)),
+            Some("restore") => device::cli(proto::Stage::Readback, job::Job::plain(payload::Action::Restore)),
+            Some("storage") => device::cli(
+                proto::Stage::Readback,
+                job::Job { storage: true, ..job::Job::plain(payload::Action::Jailbreak) },
+            ),
             Some(_) => {
                 eprintln!("{USAGE}");
                 2

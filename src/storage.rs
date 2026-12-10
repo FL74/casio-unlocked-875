@@ -1,4 +1,4 @@
-//! The calc's 4.5 MB FAT drive in USB Flash mode: find it, copy files, eject and power it off.
+//! The calc's FAT drive in USB Flash mode (4.7 MB, or 15 MB with the storage unlock): find it, copy files, eject and power it off.
 
 use std::fs;
 use std::io::Write;
@@ -14,7 +14,8 @@ pub struct Drive {
 }
 
 const MIN: u64 = 3_000_000;
-const MAX: u64 = 8_000_000;
+// Storage-unlocked calcs have a bigger drive (8.4 MB seen); the CASIO vendor id check keeps USB sticks out.
+const MAX: u64 = 16_000_000;
 
 pub struct Copy {
     pub name: String,
@@ -182,6 +183,16 @@ mod imp {
         s.f_bavail as u64 * s.f_frsize as u64
     }
 
+    /// The file system's own size, which tells the storage layouts apart (layout::Layout::from_drive).
+    pub fn total(root: &Path) -> u64 {
+        let c = std::ffi::CString::new(root.as_os_str().as_encoded_bytes()).unwrap();
+        let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
+            return 0;
+        }
+        s.f_blocks as u64 * s.f_frsize as u64
+    }
+
     pub fn eject(d: &Drive) -> anyhow::Result<()> {
         unsafe { libc::sync() };
         if mount_point(d).is_some() {
@@ -218,7 +229,7 @@ mod imp {
 #[path = "storage_win.rs"]
 mod imp;
 
-pub use imp::{eject, find, free, mount, sync_dir};
+pub use imp::{eject, find, free, mount, sync_dir, total};
 
 /// Windows: the copy is read back through the file system (after FlushFileBuffers); no remount.
 #[cfg(windows)]

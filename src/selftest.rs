@@ -2,7 +2,7 @@
 //! Prints a SHA-256 of every packet stream so tools/selftest-parity.sh can compare with Python byte for byte.
 
 use crate::apps;
-use crate::job::{self, Msg, Why};
+use crate::job::{self, Job, Msg, Why};
 use crate::payload::{self, Action, Kit};
 use crate::proto::*;
 use sha2::{Digest, Sha256};
@@ -85,10 +85,10 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
         before[OS_START..OS_END].fill(0xFF);
         let mut mock = MockCalc::new(before, b"02.00.0212", &[1, 777]);
         let src = img.clone();
-        let mut choose = |ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
+        let mut choose = |_: &mut dyn Transport, ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
             let mut i = src.clone();
             check_before_write(&mut i, boot, ver, &CheckOpts::default(), ev)?;
-            Ok(i)
+            Ok(Write::os(i))
         };
         let r = super::proto::run(&mut mock, Stage::Write, &flasher, &mut choose, quiet);
         let boot = r.as_ref().ok().and_then(|(_, b)| b.clone());
@@ -116,10 +116,10 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
         let mut bad = MockCalc::new(before, b"02.00.0212", &[]);
         let mut wrong = img.clone();
         wrong[0x1234] ^= 0xFF;
-        let mut choose = |ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
+        let mut choose = |_: &mut dyn Transport, ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
             let mut i = wrong.clone();
             check_before_write(&mut i, boot, ver, &CheckOpts::default(), ev)?;
-            Ok(i)
+            Ok(Write::os(i))
         };
         let r = super::proto::run(&mut bad, Stage::Write, &flasher, &mut choose, quiet);
         check("mock: foreign bootcode refused before any write", r.is_err() && !bad.written && !bad.has_wr(), String::new());
@@ -135,7 +135,7 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
     };
     let collect_as = |mock: &mut MockCalc, a: Action| {
         let mut msgs = vec![];
-        job::flash(mock, a, &mut |m| msgs.push(m));
+        job::flash(mock, Job::plain(a), true, &mut |m| msgs.push(m));
         msgs
     };
     let collect = |mock: &mut MockCalc| collect_as(mock, Action::Jailbreak);
@@ -219,7 +219,7 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
         check("job: 875 on 02.20.2202 -> 02.20 image, not 02.00", msgs.last() == Some(&Msg::Done(Action::Jailbreak, Kit::M875Os220)), format!("{:?}", msgs.last()));
         check("job: 875 on 02.20.2202: 876 kit's 02.20 + calc's ID", exact(&m.flash, &img876, id) && m.verified && boot_untouched(&m.flash, id), String::new());
         check("job: 875 on 02.20.2202: helper lines round trip", msgs.iter().all(|x| Msg::parse(&x.line()).as_ref() == Some(x)), String::new());
-        let kits_ok = Kit::ALL.iter().all(|&k| Kit::from_image(k.image()) == Some(k) && Kit::from_image(k.stock_image().unwrap()) == Some(k) && Kit::from_tag(k.tag()) == k);
+        let kits_ok = Kit::ALL.iter().all(|&k| Kit::from_image(k.image()) == Some(k) && Kit::from_image(k.stock_image().unwrap()) == Some(k) && k.storage_image().is_none_or(|n| Kit::from_image(n) == Some(k)) && Kit::from_tag(k.tag()) == k);
         check("kit: told apart by image name and helper tag", kits_ok, String::new());
     }
     for (kit, id, ver) in [(Kit::M876, &b"876\0\0\xAA"[..], &b"02.20.0202"[..]), (Kit::M875, b"875\0\0U", b"02.00.0202"), (Kit::M875Os220, b"875\0\0U", b"02.20.2202")] {
@@ -264,6 +264,8 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
     }
     check("restore: no unproven image is offered", [Kit::M876, Kit::M875].iter().all(|k| k.image_for(Action::Restore).is_ok_and(|n| n.contains("stock"))), String::new());
 
+    storage_checks(&mut check);
+    files_checks(&mut check);
     apps_checks(&mut check);
     update_checks(&mut check);
     selfupdate_checks(&mut check);
@@ -297,6 +299,361 @@ pub fn run(capture: Option<&str>, dump_dir: Option<&str>) -> i32 {
 
     println!("SELFTEST {}", if ok { "PASSED" } else { "FAILED" });
     if ok { 0 } else { 1 }
+}
+
+/// The storage unlock's OS writes on mock calcs with the whole 32 MB of flash: what's asked, what's blanked,
+/// in which order, and everything that has to stop before the first erase.
+fn storage_checks(check: &mut dyn FnMut(&str, bool, String)) {
+    use crate::layout::{self, BIG_BYTES, Data, Found, Known, Layout, STOCK_BYTES};
+
+    const ID: &[u8; 6] = b"876\0\0\xAA";
+    const FLASH: usize = 0x200_0000;
+    let user = (USER_ADDR - 0xA000_0000) as usize;
+    let big_name = Kit::M876.storage_image().unwrap();
+    let (jb, stock, big) = (payload::get(Kit::M876.image()).unwrap(), payload::get(Kit::M876.stock_image().unwrap()).unwrap(), payload::get(big_name).unwrap());
+
+    // --- the image
+    let (want, got) = os_checksum(&big);
+    check(&format!("{big_name}: OS checksum {got:08X}"), want == got, String::new());
+    let diff: Vec<usize> = (0..OS_END).filter(|&i| jb[i] != big[i]).collect();
+    check("storage: image is our jailbreak + the storage patch", diff.len() == 67 + diff.iter().filter(|i| (0xB5FFF8..0xB5FFFC).contains(*i)).count(), format!("{} bytes", diff.len()));
+    check("storage: config bytes: jailbreak and CASIO stock, storage image big", layout::config_of(&jb) == Some(Layout::Stock) && layout::config_of(&stock) == Some(Layout::Stock) && layout::config_of(&big) == Some(Layout::Big), String::new());
+    check("storage: only model 876 has the image", Kit::M875.storage_image().is_none(), String::new());
+
+    // --- the layout from the drive's size
+    let sizes = [(STOCK_BYTES, Layout::Stock), (BIG_BYTES, Layout::Big), (13_123_584, Layout::Other), (14_131_200, Layout::Other), (8_800_000, Layout::Other), (4_766_208, Layout::Stock), (16_100_000, Layout::Other), (0, Layout::Other)];
+    check("storage: drive size -> layout (4.7 and 15.0 MB, anything else is another patch)", sizes.iter().all(|&(n, l)| Layout::from_drive(n) == l), String::new());
+
+    // --- a calc with an OS and files on it
+    let calc = |os: &[u8], ver: &[u8], data: Option<Data>| {
+        let mut f = vec![0xFFu8; FLASH];
+        f[..OS_END].copy_from_slice(&os[..OS_END]);
+        f[..OS_START].fill(0xFF);
+        f[..BOOT_READ].fill(0x5A);
+        f[ID_IN_BOOT..ID_IN_BOOT + 6].copy_from_slice(ID);
+        match data {
+            Some(Data::Stock) => f[user + 0x1234..user + 0x9_0000].fill(0x11),
+            Some(Data::Big) => {
+                f[user + 0x1234..user + 0x9_0000].fill(0x11);
+                f[0x1F0_0000..0x1F1_0000].fill(0x22);
+            }
+            _ => {}
+        }
+        MockCalc::new(f, ver, &[1, 777])
+    };
+    let go = |m: &mut MockCalc, job: Job, ask: bool| {
+        let mut msgs = vec![];
+        job::flash(m, job, ask, &mut |x| msgs.push(x));
+        msgs
+    };
+    let job = |action, storage, seen, saved| Job { action, storage, known: Known { seen, saved } };
+    let (jail, rest) = (Action::Jailbreak, Action::Restore);
+    let v220 = &b"02.20.0202"[..];
+    let os_is = |m: &MockCalc, img: &[u8]| {
+        m.flash[OS_START..ID_IN_IMAGE] == img[OS_START..ID_IN_IMAGE] && m.flash[ID_IN_IMAGE + 6..OS_END] == img[ID_IN_IMAGE + 6..OS_END]
+    };
+    let user_is = |m: &MockCalc, before: &[u8]| m.flash[user..FLASH] == before[user..FLASH];
+    let wiped = |m: &MockCalc| m.flash[user..FLASH].iter().all(|&b| b == 0xFF);
+    const WIPE: (u32, usize) = (USER_ADDR, USER_LEN);
+    const OS: (u32, usize) = (FLASH_ADDR, OS_END - OS_START);
+    let wrs = |m: &MockCalc| m.writes.iter().filter(|w| matches!(parse(w), Ok((0x01, 0x57, _)))).count();
+    let term = |m: &MockCalc| m.writes.iter().filter(|w| matches!(parse(w), Ok((0x18, _, _)))).count();
+
+    // --- wipe + OS in one session, all three actions, both directions
+    for (what, from, data, j, to) in [
+        ("storage unlock on our jailbreak", &jb, Data::Stock, job(jail, true, Some(Layout::Stock), true), &big),
+        ("storage unlock on CASIO's OS", &stock, Data::Stock, job(jail, true, None, true), &big),
+        ("plain jailbreak on 15 MB", &big, Data::Big, job(jail, false, Some(Layout::Big), true), &jb),
+        ("restore on 15 MB", &big, Data::Big, job(rest, false, Some(Layout::Big), true), &stock),
+    ] {
+        let mut m = calc(from, v220, Some(data));
+        let msgs = go(&mut m, j, true);
+        check(&format!("storage: {what}: done"), msgs.last() == Some(&Msg::Done(j.action, Kit::M876)), format!("{:?}", msgs.last()));
+        check(&format!("storage: {what}: storage blanked, then the OS, one session"), m.regions == [WIPE, OS] && term(&m) == 1 && m.writes.last() == Some(&term_ok()), format!("{:X?}", m.regions));
+        check(&format!("storage: {what}: flash: OS exact, storage all FF, bootcode kept"), os_is(&m, to) && wiped(&m) && m.flash[..BOOT_READ] == calc(from, v220, None).flash[..BOOT_READ], String::new());
+        let at = |k: &Msg| msgs.iter().position(|x| x == k);
+        check(&format!("storage: {what}: says wipe, then write"), matches!((at(&Msg::Ev(Event::WipeStarted)), at(&Msg::Ev(Event::WriteStarted))), (Some(a), Some(b)) if a < b), String::new());
+        let pr: Vec<_> = msgs.iter().filter_map(|x| match x { Msg::Ev(Event::Progress(n, t)) => Some((*n, *t)), _ => None }).collect();
+        check(&format!("storage: {what}: one progress bar over both"), pr.windows(2).all(|w| w[0].0 <= w[1].0 && w[0].1 == w[1].1) && pr.last() == Some(&(7872, 7872)), format!("{:?}", pr.last()));
+        check(&format!("storage: {what}: helper lines round trip"), msgs.iter().all(|x| Msg::parse(&x.line()).as_ref() == Some(x)), String::new());
+    }
+    {
+        // The very packets: 57 size+address, 4992 packets of FF, 58 with their sum, then the OS's own.
+        let mut m = calc(&jb, v220, Some(Data::Stock));
+        go(&mut m, job(jail, true, Some(Layout::Stock), true), true);
+        let i = m.writes.iter().position(|w| matches!(parse(w), Ok((0x01, 0x57, _)))).unwrap();
+        let cmd = |w: &[u8]| parse(w).unwrap().2.unwrap();
+        let ff = vec![0xFF; CHUNK];
+        let n = USER_LEN / CHUNK;
+        let packs = (1..=n).all(|k| m.writes[i + k] == data_packet(0x57, n, k, &ff));
+        let sum = format!("01380000A0C80000{:04X}", sum16(&vec![0xFF; USER_LEN]));
+        check("storage: wipe packets: 57 01380000 A0C80000, 4992 x 4 KiB of FF, 58 + sum",
+              cmd(&m.writes[i]) == b"01380000A0C80000" && packs && cmd(&m.writes[i + n + 1]).starts_with(sum.as_bytes()), sum);
+        check("storage: next is the OS: 57 00B40000 A0020000", cmd(&m.writes[i + n + 2]) == b"00B40000A0020000", String::new());
+    }
+
+    // --- nothing is blanked where the layout stays
+    for (what, from, data, j, to) in [
+        ("jailbreak on stock", &stock, Data::Stock, job(jail, false, None, false), &jb),
+        ("restore on our jailbreak", &jb, Data::Stock, job(rest, false, None, false), &stock),
+        ("storage unlock again", &big, Data::Big, job(jail, true, Some(Layout::Big), false), &big),
+        ("jailbreak, files saved anyway", &jb, Data::Stock, job(jail, false, Some(Layout::Stock), true), &jb),
+    ] {
+        let mut m = calc(from, v220, Some(data));
+        let before = m.flash.clone();
+        let msgs = go(&mut m, j, true);
+        check(&format!("storage: {what}: OS only, files untouched"), matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [OS] && user_is(&m, &before) && os_is(&m, to), format!("{:?}", msgs.last()));
+    }
+
+    // --- stops before the first erase
+    let untouched = |m: &MockCalc, before: &[u8]| m.flash == before && wrs(m) == 0 && m.writes.last() == Some(&term_err());
+    let exam_log = |recs: &[[u8; 4]], os: &[u8]| {
+        let mut m = calc(os, v220, Some(Data::Stock));
+        m.flash[0xB2_0000..0xB4_0000].fill(0xFF);
+        for (i, r) in recs.iter().enumerate() {
+            m.flash[0xB2_0000 + i * 64..][..64].fill(0);
+            m.flash[0xB2_0000 + i * 64..][..4].copy_from_slice(r);
+        }
+        m
+    };
+    let other = {
+        let mut o = big.clone();
+        o[0x3A_EF03] = 127;
+        o[0x3A_EF05] = 104;
+        o
+    };
+    // Same byte sum as CASIO's config, other numbers: must not pass for stock.
+    let twin = {
+        let mut o = big.clone();
+        o[0x3A_EF02..0x3A_EF0C].copy_from_slice(&[0xE1, 0x3C, 0xE2, 0x27, 0x55, 0x43, 0x15, 0x72, 0x55, 0x43]);
+        o
+    };
+    let no_os = |data| {
+        let mut m = calc(&jb, v220, data);
+        m.flash[OS_START + 8..OS_START + 0x40_0000].fill(0x33);
+        m.flash[OS_START..OS_START + 8].fill(0xFF);
+        m.flasher_running = true; // what an app that died in the middle leaves
+        m
+    };
+    let blind = |os: &[u8], ans: Vec<u8>| {
+        let mut m = calc(os, v220, Some(Data::Stock));
+        m.blind_58 = Some(ans);
+        m
+    };
+    let exam_on = [[0x0F, 0xFF, 0x55, 0xFF], [0x0F, 0xFF, 0x95, 0xFF]];
+    let cases: Vec<(&str, MockCalc, Job, bool, Why)> = vec![
+        ("storage unlock, files not saved", calc(&jb, v220, Some(Data::Stock)), job(jail, true, Some(Layout::Stock), false), true, Why::NeedFiles),
+        ("plain jailbreak on 15 MB, files not saved", calc(&big, v220, Some(Data::Big)), job(jail, false, None, false), true, Why::NeedFiles),
+        ("restore on 15 MB, files not saved", calc(&big, v220, Some(Data::Big)), job(rest, false, None, false), true, Why::NeedFiles),
+        ("restore on another storage patch, files not saved", calc(&other, v220, Some(Data::Big)), job(rest, false, None, false), true, Why::NeedFiles),
+        ("a patch whose config adds up like CASIO's", calc(&twin, v220, Some(Data::Big)), job(jail, false, None, false), true, Why::NeedFiles),
+        ("drive said 4.7 MB, the calc's OS says 15 MB (another calc)", calc(&big, v220, Some(Data::Big)), job(jail, true, Some(Layout::Stock), true), true, Why::Refused),
+        ("flasher says yes to everything, no drive seen", blind(&big, ack()), job(jail, false, None, false), true, Why::NeedFiles),
+        ("flasher says no to everything, no drive seen", blind(&big, nak04()), job(jail, false, None, false), true, Why::NeedFiles),
+        ("flasher not asked, no drive seen", calc(&big, v220, Some(Data::Big)), job(rest, false, None, false), false, Why::NeedFiles),
+        ("no OS, files in the 15 MB layout, plain jailbreak", no_os(Some(Data::Big)), job(jail, false, None, false), true, Why::Refused),
+        ("no OS, files in the stock layout, storage unlock", no_os(Some(Data::Stock)), job(jail, true, None, false), true, Why::Refused),
+        ("storage unlock on 02.00", { let mut m = calc(&jb, b"02.00.0212", Some(Data::Stock)); m.flash[VER_IN_IMAGE..][..10].copy_from_slice(b"02.00.0212"); m }, job(jail, true, Some(Layout::Stock), true), true, Why::Refused),
+        ("jailbreak in Exam Mode", exam_log(&exam_on, &jb), job(jail, false, None, false), true, Why::Exam),
+        ("restore in Exam Mode", exam_log(&exam_on, &stock), job(rest, false, None, false), true, Why::Exam),
+        ("storage unlock in Exam Mode, files saved", exam_log(&exam_on, &jb), job(jail, true, Some(Layout::Stock), true), true, Why::Exam),
+    ];
+    for (what, mut m, j, ask, want) in cases {
+        let before = m.flash.clone();
+        let msgs = go(&mut m, j, ask);
+        check(&format!("storage: stops, nothing erased: {what}"), matches!(msgs.last(), Some(Msg::Failed(w, _)) if *w == want) && untouched(&m, &before), format!("{:?}", msgs.last()));
+    }
+    {
+        let mut m = calc(&jb, b"02.00.0202", Some(Data::Stock));
+        m.flash[ID_IN_BOOT..ID_IN_BOOT + 6].copy_from_slice(b"875\0\0U");
+        let before = m.flash.clone();
+        let msgs = go(&mut m, job(jail, true, Some(Layout::Stock), true), true);
+        check("storage: stops, nothing erased: storage unlock on an 875", matches!(msgs.last(), Some(Msg::Failed(Why::Refused, s)) if s.contains("876")) && untouched(&m, &before), format!("{:?}", msgs.last()));
+    }
+
+    // --- Exam Mode's log, as the OS reads it
+    let ex = |recs: &[[u8; 4]]| {
+        let mut m = exam_log(recs, &jb);
+        let msgs = go(&mut m, job(jail, false, None, false), true);
+        matches!(msgs.last(), Some(Msg::Failed(Why::Exam, _)))
+    };
+    let (on, off, torn) = ([0x0F, 0xFF, 0x95, 0xFF], [0x0F, 0xFF, 0x55, 0xFF], [0xFF, 0xFF, 0x95, 0xFF]);
+    check("storage: exam log: on / left / never / unfinished record / long log", ex(&[on]) && !ex(&[on, off]) && !ex(&[]) && ex(&[on, torn]) && !ex(&[off, torn]) && ex(&[vec![off; 900], vec![on]].concat()), String::new());
+
+    // --- the fallback tries go by the drive's size
+    {
+        let mut m = blind(&jb, nak04());
+        let before = m.flash.clone();
+        let msgs = go(&mut m, job(jail, false, Some(Layout::Stock), false), true);
+        check("storage: flasher can't say, drive was 4.7 MB: plain jailbreak goes on, files stay", matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [OS] && user_is(&m, &before), format!("{:?}", msgs.last()));
+        let mut m = calc(&jb, v220, Some(Data::Stock));
+        let msgs = go(&mut m, job(jail, true, Some(Layout::Stock), true), false);
+        check("storage: not asked, drive was 4.7 MB, files saved: wipe + OS", matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [WIPE, OS], format!("{:?}", msgs.last()));
+    }
+
+    // --- cut off in either part, then pressed again
+    {
+        let j = job(jail, true, Some(Layout::Stock), true);
+        let mut m = calc(&jb, v220, Some(Data::Stock));
+        (m.unplug_after, m.unplug_in) = (Some(1500), USER_ADDR);
+        let msgs = go(&mut m, j, true);
+        check("storage: cable pulled while blanking: old OS still there", matches!(msgs.last(), Some(Msg::Failed(Why::WipeCut, s)) if s.starts_with("19%")) && os_is(&m, &jb) && &m.flash[OS_START..OS_START + 8] == b"CASIOWIN", format!("{:?}", msgs.last()));
+        let mut m = MockCalc::new(m.flash, v220, &[1]);
+        let msgs = go(&mut m, j, true);
+        check("storage: ... pressed again: wipe + OS", matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [WIPE, OS] && os_is(&m, &big), format!("{:?}", msgs.last()));
+
+        let mut m = calc(&jb, v220, Some(Data::Stock));
+        m.unplug_after = Some(1065);
+        let msgs = go(&mut m, j, true);
+        check("storage: cable pulled in the OS: cut off, no OS header", matches!(msgs.last(), Some(Msg::Failed(Why::CutOff, _))) && wiped(&m) && m.flash[OS_START..OS_START + 8] == [0xFF; 8], format!("{:?}", msgs.last()));
+        let mut m = MockCalc::new(m.flash, v220, &[1]);
+        m.flasher_running = true;
+        // As the window sends it after a cut off write.
+        let msgs = go(&mut m, job(jail, true, Some(Layout::Big), true), true);
+        check("storage: ... pressed again (flasher still running): the OS, storage already blank", matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [OS] && os_is(&m, &big) && wiped(&m), format!("{:?}", msgs.last()));
+
+        // A plain write that was cut off: its files are still there, and the same write keeps them.
+        for (what, data, j, img) in [("plain jailbreak", Data::Stock, job(jail, false, None, false), &jb), ("storage unlock", Data::Big, job(jail, true, None, false), &big)] {
+            let mut m = no_os(Some(data));
+            let before = m.flash.clone();
+            let msgs = go(&mut m, j, true);
+            check(&format!("storage: no OS, files in its layout: {what} brings them back"), matches!(msgs.last(), Some(Msg::Done(..))) && m.regions == [OS] && user_is(&m, &before) && os_is(&m, img), format!("{:?}", msgs.last()));
+        }
+    }
+
+    // --- decide: nothing is ever blanked without a full backup
+    {
+        let founds = [Found::Runs(Layout::Stock), Found::Runs(Layout::Big), Found::Runs(Layout::Other), Found::NoOs(Data::Blank), Found::NoOs(Data::Stock), Found::NoOs(Data::Big), Found::Unknown];
+        let seens = [None, Some(Layout::Stock), Some(Layout::Big), Some(Layout::Other)];
+        let mut bad = vec![];
+        for f in founds {
+            for seen in seens {
+                for saved in [false, true] {
+                    for want in [Layout::Stock, Layout::Big] {
+                        let r = layout::decide(f, Known { seen, saved }, want);
+                        let wipe_unsaved = r == Ok(true) && !saved;
+                        let kept_wrong = r == Ok(false) && matches!(f, Found::Runs(l) if l != want);
+                        let blind_guess = r == Ok(false) && f == Found::Unknown && seen != Some(want);
+                        if wipe_unsaved || kept_wrong || blind_guess {
+                            bad.push(format!("{f:?} {seen:?} {saved} {want:?}"));
+                        }
+                    }
+                }
+            }
+        }
+        check("storage: 112 cases: never blanks unsaved files, never keeps another layout", bad.is_empty(), format!("{bad:?}"));
+    }
+
+    // --- the helper's argument, and the rescue
+    let mut jobs = vec![];
+    for (a, st) in [(jail, false), (jail, true), (rest, false)] {
+        for seen in [None, Some(Layout::Stock), Some(Layout::Big), Some(Layout::Other)] {
+            jobs.extend([job(a, st, seen, false), job(a, st, seen, true)]);
+        }
+    }
+    check("storage: helper argument round trip, anything else refused", jobs.iter().all(|j| Job::from_arg(&j.arg()) == Some(*j)) && ["", "jailbreak+", "restore+storage", "jailbreak,seen=15", "jailbreak,save", "jailbreak,saved,"].iter().all(|s| Job::from_arg(s).is_none()), String::new());
+    check("storage: rescue payload zeroes 8C04A59C and 8C04A5A0", {
+        // The second packet's code: r1 = AC04A59C, zero at (r1) and (4,r1), then a branch to itself.
+        let b = unstick_blob();
+        let code = parse(&b[34..]).ok().and_then(|p| p.2).and_then(|d| unescape(&d[8..]).ok()).unwrap_or_default();
+        code == [0xD1, 0x02, 0xE0, 0x00, 0x21, 0x02, 0x11, 0x01, 0xAF, 0xFE, 0x00, 0x09, 0xAC, 0x04, 0xA5, 0x9C]
+    }, format!("{} B", unstick_blob().len()));
+}
+
+/// Copying the calculator's files off and back, on plain folders standing in for its drive.
+fn files_checks(check: &mut dyn FnMut(&str, bool, String)) {
+    use crate::files::{self, Fail};
+    use std::fs;
+    use std::path::Path;
+
+    let base = std::env::temp_dir().join(format!("cu-selftest-files-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let (drive, pc) = (base.join("drive"), base.join("pc"));
+    let mk = |root: &Path, name: &str, d: &[u8]| {
+        let p = root.join(name);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, d).unwrap();
+    };
+    let rnd = |n: usize, mut s: u32| -> Vec<u8> { (0..n).map(|_| { s = s.wrapping_mul(1103515245).wrapping_add(12345); (s >> 16) as u8 }).collect() };
+    let all: Vec<(&str, Vec<u8>)> = vec![("CGOS.g3a", rnd(100_001, 1)), ("A empty.txt", vec![]), ("PICT/Pic one.g3p", rnd(4096, 2)), ("PICT/deep/x.bin", rnd(8193, 3)), ("mpm.bin", rnd(8512, 4)), ("z\u{e9}t\u{e9}.txt", b"hello".to_vec())];
+    for (n, d) in &all {
+        mk(&drive, n, d);
+    }
+    fs::create_dir_all(drive.join("EMPTY")).unwrap();
+    mk(&drive, "@MainMem/MAIN/x", b"main memory");
+    mk(&drive, "System Volume Information/i", b"x");
+
+    let mut last = (0, 0);
+    let r = files::save(&drive, &pc, "2026-12-09 22-04", &mut |a, b| last = (a, b));
+    let s = r.unwrap();
+    let names: Vec<&str> = s.list.iter().map(|e| e.name.as_str()).collect();
+    check("files: all but @MainMem and the computer's own, mpm.bin first", s.count() == all.len() && names[0] == "mpm.bin" && names.contains(&"EMPTY") && !names.iter().any(|n| n.contains("Main") || n.contains("System")), format!("{names:?}"));
+    check("files: on the computer byte for byte, hashes right", all.iter().all(|(n, d)| fs::read(s.files().join(n)).ok().as_ref() == Some(d)) && s.list.iter().filter(|e| !e.dir).all(|e| all.iter().any(|(n, d)| *n == e.name && payload::sha256_hex(d) == e.sha)), String::new());
+    check("files: progress ends full; READ ME says how to do it by hand", last.0 == last.1 && last.1 > 1 && fs::read_to_string(s.folder.join("READ ME.txt")).is_ok_and(|t| t.contains("choose USB Flash") && t.contains("CGOS.g3a")), format!("{last:?}"));
+    let s2 = files::save(&drive, &pc, "2026-12-09 22-04", &mut |_, _| {}).unwrap();
+    check("files: a second backup never lands in the first one's folder", s2.folder != s.folder && s2.folder.is_dir(), String::new());
+
+    // Back onto a fresh drive
+    let fresh = base.join("fresh");
+    fs::create_dir_all(&fresh).unwrap();
+    let mut first = None;
+    let r = files::put_back(&s, &fresh, 10_000_000, &mut || Ok(fresh.clone()), &mut |_, _| {
+        // After each file: what's on the drive by then.
+        first.get_or_insert_with(|| fs::read_dir(&fresh).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>());
+    });
+    check("files: back: everything there byte for byte, empty folder too", r == Ok(()) && all.iter().all(|(n, d)| fs::read(fresh.join(n)).ok().as_ref() == Some(d)) && fresh.join("EMPTY").is_dir(), format!("{r:?}"));
+    check("files: back: mpm.bin went first", first.as_deref() == Some(&["mpm.bin".to_string()][..]), format!("{first:?}"));
+    let mut writes = 0;
+    let r = files::put_back(&s, &fresh, 0, &mut || Ok(fresh.clone()), &mut |_, _| writes += 1);
+    check("files: back again with 0 free: files already there are left alone", r == Ok(()) && writes == s.list.iter().filter(|e| e.dir).count(), format!("{r:?}, {writes} steps"));
+
+    // Stops
+    let tiny = base.join("tiny");
+    fs::create_dir_all(&tiny).unwrap();
+    let r = files::put_back(&s, &tiny, 50_000, &mut || Ok(tiny.clone()), &mut |_, _| {});
+    check("files: back: too little space: nothing copied", matches!(r, Err(Fail::NoSpace { .. })) && fs::read_dir(&tiny).unwrap().count() == 0, format!("{r:?}"));
+    let other = base.join("other");
+    fs::create_dir_all(&other).unwrap();
+    let r = files::put_back(&s, &tiny, 10_000_000, &mut || Ok(other.clone()), &mut |_, _| {});
+    check("files: back: a drive that kept nothing is noticed", matches!(r, Err(Fail::Write(..))), format!("{r:?}"));
+    let _ = fs::remove_dir_all(&tiny);
+    fs::create_dir_all(&tiny).unwrap();
+    fs::write(s.files().join("CGOS.g3a"), b"changed").unwrap();
+    let r = files::put_back(&s, &tiny, 10_000_000, &mut || Ok(tiny.clone()), &mut |_, _| {});
+    check("files: back: a changed saved file: nothing copied", r == Err(Fail::Changed("CGOS.g3a".into())) && fs::read_dir(&tiny).unwrap().count() == 0, format!("{r:?}"));
+
+    // A backup that isn't complete is no backup: save gives an error, so the window never gets to the write.
+    let full = base.join("blocked");
+    fs::write(&full, b"a file where the folder should go").unwrap();
+    let r = files::save(&drive, &full, "x", &mut |_, _| {});
+    check("files: save: no room on the computer -> error", matches!(r, Err(Fail::Computer(_))), format!("{:?}", r.err()));
+    let grow = drive.join("CGOS.g3a");
+    let mut n = 0;
+    let r = files::save(&drive, &pc, "y", &mut |_, _| {
+        n += 1;
+        if n == all.len() {
+            fs::write(&grow, rnd(100_001, 9)).unwrap(); // same size, other bytes: a misread
+        }
+    });
+    check("files: save: a file that reads differently the second time -> error", matches!(r, Err(Fail::Read(ref n, _)) if n == "CGOS.g3a"), format!("{:?}", r.err()));
+    let mut n = 0;
+    let r = files::save(&drive, &pc, "z", &mut |_, _| {
+        n += 1;
+        if n == 2 * all.len() {
+            fs::write(drive.join("late.txt"), b"new").unwrap();
+        }
+    });
+    check("files: save: a file that shows up while copying -> error", matches!(r, Err(Fail::Read(..))), format!("{:?}", r.err()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&grow, fs::Permissions::from_mode(0)).unwrap();
+        if unsafe { libc::geteuid() } != 0 {
+            let r = files::save(&drive, &pc, "w", &mut |_, _| {});
+            check("files: save: a file that can't be read -> error naming it", matches!(r, Err(Fail::Read(ref n, _)) if n == "CGOS.g3a"), format!("{:?}", r.err()));
+        }
+    }
+    let _ = fs::remove_dir_all(&base);
 }
 
 /// The Apps step on a plain folder standing in for the calc's drive.

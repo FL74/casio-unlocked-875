@@ -1,6 +1,6 @@
 //! Platform glue: which mode the calc is in, and running the flash job with the rights it needs.
 
-use crate::job::{self, Msg, Why};
+use crate::job::{self, Job, Msg, Why};
 use crate::link::{self, UpFail, UpMsg};
 use crate::log;
 use crate::payload::{self, Action};
@@ -97,7 +97,10 @@ fn settle() -> bool {
 /// mid-upload, then a calc left half way, which answers the flasher's last packet with a plain ACK and
 /// comes back running the flasher (stage_info now carries on from there). Never retries once the OS
 /// write has started, a refusal, the OS ERROR screen or the wrong USB mode.
-fn flash_retrying(action: Action, send: &mut dyn FnMut(Msg)) {
+///
+/// The last two tries don't ask the calc about its storage: if that question is what went wrong, the write
+/// falls back to the drive size seen in USB Flash mode, or asks for USB Flash mode (layout::decide).
+fn flash_retrying(job: Job, send: &mut dyn FnMut(Msg)) {
     const TRIES: u32 = 4;
     for n in 1..=TRIES {
         let mut held = None;
@@ -106,7 +109,7 @@ fn flash_retrying(action: Action, send: &mut dyn FnMut(Msg)) {
             m => send(m),
         };
         match open() {
-            Ok(mut tr) => job::flash(&mut tr, action, &mut keep),
+            Ok(mut tr) => job::flash(&mut tr, job, n <= TRIES - 2, &mut keep),
             Err(f) => keep(open_failed(f)),
         }
         let Some(Msg::Failed(why, text)) = held else { return };
@@ -120,17 +123,41 @@ fn flash_retrying(action: Action, send: &mut dyn FnMut(Msg)) {
 }
 
 /// Starts the flash. Messages arrive on the receiver; the last one is Done or Failed.
-pub fn start_flash(action: Action) -> mpsc::Receiver<Msg> {
+pub fn start_flash(job: Job) -> mpsc::Receiver<Msg> {
     let (tx, rx) = mpsc::channel();
     #[cfg(windows)]
     std::thread::spawn(move || {
-        flash_retrying(action, &mut |m| {
+        flash_retrying(job, &mut |m| {
             let _ = tx.send(m);
         })
     });
     #[cfg(target_os = "linux")]
-    std::thread::spawn(move || linux_helper(action, tx));
+    std::thread::spawn(move || linux_helper(&job.arg(), tx));
     rx
+}
+
+/// What the OS ERROR rescue (proto::unstick) says when it got through: not a result of a flash.
+pub const RESCUED: &str = "rescue sent";
+
+/// Starts the OS ERROR rescue. Ends in Failed(OsError, RESCUED) when the calc took it, or Failed(Before, why).
+pub fn start_rescue() -> mpsc::Receiver<Msg> {
+    let (tx, rx) = mpsc::channel();
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        let _ = tx.send(rescue());
+    });
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(move || linux_helper("rescue", tx));
+    rx
+}
+
+fn rescue() -> Msg {
+    let r = open().and_then(|mut tr| proto::unstick(&mut tr));
+    log::line(&format!("rescue: {r:?}"));
+    match r {
+        Ok(()) => Msg::Failed(Why::OsError, RESCUED.into()),
+        Err(f) => Msg::Failed(Why::Before, f.to_string()),
+    }
 }
 
 /// Runs `self --helper <arg>` (through pkexec unless `direct`) and hands each stdout line to `on_line`,
@@ -172,7 +199,7 @@ fn run_helper(arg: &str, direct: bool, on_line: &mut dyn FnMut(&str) -> bool) ->
 }
 
 #[cfg(target_os = "linux")]
-fn linux_helper(action: Action, tx: mpsc::Sender<Msg>) {
+fn linux_helper(arg: &str, tx: mpsc::Sender<Msg>) {
     // Root already, or the sg node is ours (udev rule): no password needed.
     let direct = unsafe { libc::geteuid() } == 0
         || crate::sg::find_calc().is_some_and(|(p, _, _)| {
@@ -189,7 +216,7 @@ fn linux_helper(action: Action, tx: mpsc::Sender<Msg>) {
             false
         }
     };
-    let (finished, status) = match run_helper(action.tag(), direct, &mut on_line) {
+    let (finished, status) = match run_helper(arg, direct, &mut on_line) {
         Ok(r) => r,
         Err(e) => {
             let _ = tx.send(Msg::Failed(Why::Before, e));
@@ -275,7 +302,7 @@ fn helper_update() -> i32 {
     }
 }
 
-/// `--helper jailbreak|restore|update`: runs as root under pkexec, prints one Msg per line.
+/// `--helper JOB|rescue|update` (JOB: Job::arg, "jailbreak", "restore,seen=big,saved"): runs as root under pkexec, prints one Msg per line.
 pub fn helper_main(action: Option<&str>) -> i32 {
     use std::io::Write;
     if action == Some("update") {
@@ -288,17 +315,24 @@ pub fn helper_main(action: Option<&str>) -> i32 {
         let _ = o.flush();
     };
     // No default: the helper writes flash, so it only ever does what the window asked for by name.
-    let Some(action) = action.and_then(Action::from_tag) else {
+    if action == Some("rescue") {
+        send(rescue());
+        return 0;
+    }
+    let Some(job) = action.and_then(Job::from_arg) else {
         send(Msg::Failed(Why::Before, "helper: no action given".into()));
         return 2;
     };
-    flash_retrying(action, &mut send);
+    flash_retrying(job, &mut send);
     0
 }
 
-/// `info` / `dryrun [restore]` from a terminal. Never writes flash.
-pub fn cli(stage: Stage, action: Action) -> i32 {
-    log::start(&format!("{stage:?} {}", action.tag()));
+/// `info` / `dryrun [restore|storage]` from a terminal. Never writes flash. Dry runs act as if the files were
+/// saved, so they get to the end and say whether the storage would be blanked.
+pub fn cli(stage: Stage, mut job: Job) -> i32 {
+    job.known.saved = true;
+    let action = job.action;
+    log::start(&format!("{stage:?} {}", job.arg()));
     let mut tr = match open() {
         Ok(t) => t,
         Err(f) => {
@@ -308,13 +342,17 @@ pub fn cli(stage: Stage, action: Action) -> i32 {
         }
     };
     let flasher = payload::get("flasher-bfd.bin").expect("flasher");
-    let mut choose = |ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
-        let (k, img) = job::prepare(action, ver, boot, ev)?;
+    let mut choose = |tr: &mut dyn proto::Transport, ver: Option<&str>, boot: &[u8], ev: &mut dyn FnMut(Event)| {
+        let (k, w) = job::prepare(job, true, tr, ver, boot, ev)?;
+        let files = if w.wipe { "files copied off, storage blanked, files put back" } else { "files stay" };
         match action {
-            Action::Jailbreak => println!("would {} with {} and copy {}; nothing written", action.tag(), k.image(), k.menu_bin()),
-            Action::Restore => println!("would {} with {}; nothing written", action.tag(), k.image_for(action).unwrap_or("?")),
+            Action::Jailbreak if job.storage => {
+                println!("would {} with {} ({files}) and copy {}; nothing written", action.tag(), k.storage_image().unwrap_or("?"), k.menu_bin())
+            }
+            Action::Jailbreak => println!("would {} with {} ({files}) and copy {}; nothing written", action.tag(), k.image(), k.menu_bin()),
+            Action::Restore => println!("would {} with {} ({files}); nothing written", action.tag(), k.image_for(action).unwrap_or("?")),
         }
-        Ok(img)
+        Ok(w)
     };
     let mut ev = |e: Event| {
         let l = Msg::Ev(e).line();

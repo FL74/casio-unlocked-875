@@ -42,8 +42,8 @@ CI (`.github/workflows/ci.yml`) builds with the stub payload on every push and P
 - Every file written to a calculator is checked against `payload/SHA256SUMS` first, and OS images against CASIO's
   checksum. Never weaken, skip or bypass those checks, not even behind a flag.
 - Model rules are deliberate: 876 on any OS, 875 on 02.00.0202 / 02.00.2202 (02.00 image) or 02.20.2202 (02.20
-  image: jailbreak run on one calculator, Restore not yet), 875 on 02.10 refused. Don't widen them without a real
-  calculator of that kind tested.
+  image: jailbreak, restore and exam lock run on one calculator), 875 on 02.10 refused. Don't widen them without
+  a real calculator of that kind tested.
 - The Linux flash runs as root through pkexec: keep that part small, take no paths or commands from outside, and
   never add network access to it.
 - A failure must end on a screen that says what happened and what to do, and in `casio-unlocked.log`.

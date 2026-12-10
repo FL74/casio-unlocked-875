@@ -1,7 +1,7 @@
 //! Linux transport: CASIO's vendor SCSI commands C0/C1/C2 over SG_IO on /dev/sgN.
 //! Same timing as cg100_restore.py's SgTransport.
 
-use crate::proto::{CHUNK, Fail, R, Transport};
+use crate::proto::{BACK_WITHIN, CHUNK, Fail, R, Transport};
 use std::fs;
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -94,6 +94,7 @@ pub struct SgTransport {
     devnum: String,
     file: Option<fs::File>,
     next_ok: Instant,
+    back_within: Duration,
 }
 
 fn open_rw(path: &str) -> R<fs::File> {
@@ -122,7 +123,7 @@ impl SgTransport {
         }
         crate::log::line(&format!("opening {path} (07cf:{pid}, dev {devnum})"));
         let file = open_rw(&path)?;
-        Ok(SgTransport { path, devnum, file: Some(file), next_ok: Instant::now() })
+        Ok(SgTransport { path, devnum, file: Some(file), next_ok: Instant::now(), back_within: BACK_WITHIN })
     }
 
     fn scsi(&mut self, cdb: &[u8; 16], dir: i32, buf: &mut [u8]) -> R<()> {
@@ -237,6 +238,15 @@ impl Transport for SgTransport {
         Ok(out)
     }
 
+    fn set_back_within(&mut self, d: Duration) {
+        self.back_within = d;
+    }
+
+    fn write_blind(&mut self, data: &[u8]) -> R<()> {
+        let mut buf = data.to_vec();
+        self.scsi(&Self::cdb(0xC2, data.len()), SG_TO_DEV, &mut buf)
+    }
+
     fn reconnect(&mut self) -> R<()> {
         self.file = None; // close first, like the original
         let t0 = Instant::now();
@@ -246,8 +256,8 @@ impl Transport for SgTransport {
             {
                 break;
             }
-            if t0.elapsed() > Duration::from_secs(120) {
-                return Err(Fail::Gone("calc did not come back on USB within 120 s".into()));
+            if t0.elapsed() > self.back_within {
+                return Err(Fail::Gone(format!("calc did not come back on USB within {} s", self.back_within.as_secs())));
             }
             sleep(Duration::from_millis(50));
         }
