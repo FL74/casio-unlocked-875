@@ -647,7 +647,7 @@ fn files_checks(check: &mut dyn FnMut(&str, bool, String)) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&grow, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&grow, fs::Permissions::from_mode(0o000)).unwrap();
         if unsafe { libc::geteuid() } != 0 {
             let r = files::save(&drive, &pc, "w", &mut |_, _| {});
             check("files: save: a file that can't be read -> error naming it", matches!(r, Err(Fail::Read(ref n, _)) if n == "CGOS.g3a"), format!("{:?}", r.err()));
