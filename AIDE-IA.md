@@ -99,8 +99,10 @@ EMULATOR GAMES (Prizoop = Game Boy/Color .gb .gbc .gbz; NESizm = .nes):
 - File at the drive ROOT, next to Prizoop.g3a. Short name: max 8 chars, lowercase letters/digits only, then .gb/.gbc
   (e.g. mariodx.gbc). Long names (spaces, brackets) can be listed but fail to open. Unzip .zip first.
 - Open Prizoop from TOOLS, then pick the game in Prizoop's list (games don't appear in TOOLS).
-- A game crashing at the same spot every time = emulator limitation (seen: Super Mario Bros. Deluxe after the first
-  pipe), not the calculator or the file. 1 MB games fit but take space.
+- The official Prizoop.g3a (Casio Unlocked 0.5.12 to 0.5.15) freezes in almost every game: a 2-byte overflow of its
+  line buffer. Fix it BEFORE copying: python3 -I tools/prizoop-fix.py Prizoop.g3a Prizoop-corrige.g3a, then copy the
+  result to the calculator as Prizoop.g3a. Details and what was tested: PRIZOOP.md. 1 MB games fit but take space.
+- Quit a game with HOME (it writes the save); RESET loses it.
 
 TROUBLESHOOTING:
 - "Model 875 on X isn't supported yet" -> that version is not supported; nothing was written. Don't force it.

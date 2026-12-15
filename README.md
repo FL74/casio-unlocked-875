@@ -1,6 +1,6 @@
 # Casio Unlocked pour la 875 en OS 02.20
 
-> **Version modifiée, non officielle (fork), mise à jour le 10 décembre 2026**, de
+> **Version modifiée, non officielle (fork), mise à jour le 15 décembre 2026**, de
 > [PointOfPressure/casio-unlocked](https://github.com/PointOfPressure/casio-unlocked) 0.5.14, par FL74.
 > Elle n'est ni faite ni vérifiée par les auteurs d'origine. Même licence : LGPL-3.0-or-later.
 
@@ -38,6 +38,10 @@ et la fait se déconnecter au bout de 30 secondes. Ces outils l'ouvrent tout de 
 
 Elles s'installent avec `install.sh` : voir [Installer les outils Linux](#installer-les-outils-linux).
 
+**3. Une correction pour Prizoop, l'émulateur Game Boy.** Un émulateur imite une console : Prizoop fait lire à la
+calculatrice les jeux Game Boy et Game Boy Color. Celui de la version officielle se fige en pleine partie dans
+presque tous les jeux. `tools/prizoop-fix.py` le répare : voir [**PRIZOOP.md**](PRIZOOP.md).
+
 ## Ce qui a été testé sur une vraie calculatrice
 
 Une seule calculatrice : fx-CG100 / Graph Math+ modèle 875, OS 02.20.2202, sous Linux.
@@ -52,6 +56,9 @@ Le 10 décembre 2026, avec cette version (0.5.14) et les fichiers officiels 0.5.
 Le 8 décembre 2026, avec les fichiers 0.5.12 : jailbreak, CG100+, DOOM et Prizoop marchaient, mais en mode
 examen certains add-ins se lançaient encore (le verrouillage n'existe que depuis la 0.5.13). Utilise donc les
 fichiers officiels les plus récents.
+
+Le 15 décembre 2026, avec [Prizoop corrigé](PRIZOOP.md) :
+- ✔ Zelda: Link's Awakening DX, qui se figeait dans l'intro, ne se fige plus.
 
 - ✗ **Pas testé** : Windows, toute autre 875 en 02.20.
 
@@ -144,7 +151,7 @@ Les apps fournies avec Casio Unlocked (dans la version officielle, donc dans ton
 | **CG100+** | L'OS de CASIO refait en app, avec résultats exacts : calculs, équations, graphes… | `CGOS.g3a` |
 | **DOOM** | L'épisode gratuit (shareware) de DOOM. | `CGDoom.g3a` + `DOOM1.WAD` |
 | **Bad Apple** | Les 20 premières secondes de la vidéo Bad Apple!!. | `BadApple.g3a` + `BADAPPLE.BIN` |
-| **Prizoop** | Émulateur Game Boy et Game Boy Color (jeux non fournis). | `Prizoop.g3a` |
+| **Prizoop** | Émulateur Game Boy et Game Boy Color (jeux non fournis). À [corriger](PRIZOOP.md) avant usage. | `Prizoop.g3a` |
 | **NESizm** | Émulateur NES (jeux non fournis, noms courts). | `NESizm.g3a` |
 | **Abyss** | Quiz où la bonne réponse la plus rare gagne. | `Abyss.g3a` + `ABYSS.DAT` |
 | **Pips** | Roguelike de dés : combos, charmes, 8 niveaux. | `Pips.g3a` |
@@ -177,9 +184,12 @@ Prizoop est un émulateur Game Boy / Game Boy Color de Tim Williamson (licence M
 xamero. Il fait « semblant » d'être une Game Boy : il faut lui donner des **jeux** (des fichiers **ROM**, `.gb`
 ou `.gbc`), comme on met une cartouche dans la console.
 
-1. **Récupérer Prizoop** (depuis ton `payload/`) :
+1. **Récupérer Prizoop** (depuis ton `payload/`) **et le corriger**, sinon les jeux se figent
+   ([pourquoi](PRIZOOP.md)) :
    ```sh
    zstd -d payload/Prizoop.g3a.zst -o Prizoop.g3a
+   python3 -I tools/prizoop-fix.py Prizoop.g3a Prizoop-corrige.g3a
+   mv Prizoop-corrige.g3a Prizoop.g3a
    ```
 2. **Trouver un jeu légal** : des jeux « homebrew » gratuits et libres (beaucoup sur itch.io, en cherchant
    « Game Boy homebrew »), ou une copie de tes propres cartouches. **Copier sa cartouche** se fait avec un lecteur de cartouches USB
@@ -206,9 +216,11 @@ ou `.gbc`), comme on met une cartouche dans la console.
 5. **Jouer** : débranche, HOME, puis TOOLS, puis **Prizoop**, et choisis le jeu dans sa liste. Le jeu
    n'apparaît pas dans le menu TOOLS lui-même : c'est Prizoop qui le liste.
 
-Sur la 875 en 02.20, Prizoop lance les jeux (avec les fichiers 0.5.12). Super Mario Bros. Deluxe y plante
-toujours au même endroit, après le premier tuyau : c'est une limite de l'émulateur. S'il plante ou que l'image s'affiche mal :
-RESET au dos, et ouvre une issue ici. NESizm (la NES) s'installe de la même façon, avec des jeux `.nes`.
+Pour quitter un jeu, appuie sur **HOME** : c'est là que la sauvegarde est enregistrée.
+
+Sans la correction, presque tous les jeux finissent par se figer. Avec elle, Zelda: Link's Awakening DX ne se fige
+plus sur la 875 en 02.20. Super Mario Bros. Deluxe, qui plantait après le premier tuyau, n'a pas encore été réessayé.
+Si un jeu se fige ou s'affiche mal : RESET au dos, et ouvre une issue ici. NESizm (la NES) s'installe de la même façon, avec des jeux `.nes`.
 
 ## Installer les outils Linux
 

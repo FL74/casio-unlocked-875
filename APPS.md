@@ -99,8 +99,10 @@ propres cartouches, utilise un lecteur de cartouches USB (voir le [README](READM
 le jeu dans sa liste (le jeu n'apparaît pas dans TOOLS lui-même). Mode d'emploi complet : voir
 [Le Game Boy avec Prizoop](README.md#le-game-boy-avec-prizoop).
 Par : Tim Williamson (licence MIT), [source](https://github.com/tswilliamson/prizoop) ; portage CG100 : xamero.
-Sur la 875 en 02.20 : lance les jeux ; Super Mario Bros. Deluxe plante après le premier tuyau (limite de
-l'émulateur).
+**À corriger avant de l'installer** : la version officielle se fige en pleine partie dans presque tous les jeux.
+`python3 -I tools/prizoop-fix.py Prizoop.g3a Prizoop-corrige.g3a` la répare : voir [PRIZOOP.md](PRIZOOP.md), qui
+explique aussi ce qu'est un émulateur. Sur la 875 en 02.20 : **marche une fois corrigé** (essayé avec Zelda: Link's
+Awakening DX).
 
 ### NESizm — `NESizm.g3a` (235 Ko)
 Émulateur **NES** : il lit les jeux `.nes`, avec des noms courts. S'utilise comme Prizoop.
