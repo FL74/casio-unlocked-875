@@ -42,17 +42,16 @@ Copie ensuite `Prizoop-corrige.g3a` à la racine de la calculatrice **sous le no
 l'ancien, puis `casio eject`. L'outil vérifie le fichier avant et après (SHA-256) et refuse tout autre fichier. Il ne
 touche ni à l'OS ni au jailbreak.
 
-Donne aux jeux un nom court, par exemple `zelda.gbc`. Pour quitter un jeu, appuie sur **HOME** : c'est là que la
+Donne aux jeux un nom court, par exemple `monjeu.gbc`. Pour quitter un jeu, appuie sur **HOME** : c'est là que la
 sauvegarde est enregistrée. Avec RESET, elle est perdue.
 
 ## Ce qui a été testé (15 décembre 2026)
 
-- ✔ **Sur une vraie calculatrice** (875, OS 02.20.2202) : Zelda: Link's Awakening DX, qui se figeait dans l'intro,
+- ✔ **Sur une vraie calculatrice** (875, OS 02.20.2202) : un jeu Game Boy Color qui se figeait dans l'intro
   ne se fige plus.
-- ✔ **Sur une calculatrice simulée** (le vrai `Prizoop.g3a`) : l'ancien se fige toujours à la 221e image de Zelda ;
-  le corrigé tient 2 400 images sur Zelda et sur Mortal Kombat 4. Sauvegarder, charger, quitter et reprendre marchent.
-- ✗ **Pas testé** : la 876, les autres versions de l'OS, les fichiers `.gbz`, et Super Mario Bros. Deluxe, qui
-  plantait après le premier tuyau avec l'ancienne version.
+- ✔ **Sur une calculatrice simulée** (le vrai `Prizoop.g3a`) : l'ancien se fige toujours à la 221e image du
+  même jeu ; le corrigé tient 2 400 images sur deux jeux. Sauvegarder, charger, quitter et reprendre marchent.
+- ✗ **Pas testé** : la 876, les autres versions de l'OS, les fichiers `.gbz`, et les autres jeux.
 
 Un jeu se fige encore ? Ouvre une issue avec le nom du jeu, le moment où ça arrive et une photo de l'écran.
 

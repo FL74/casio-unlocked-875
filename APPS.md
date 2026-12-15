@@ -90,7 +90,7 @@ Par : ZUN et Alstroemeria Records (musique), Anira (vidéo) ; lecteur : Casio Un
 Les jeux ne sont **pas** fournis : utilise seulement des jeux que tu as le droit d'avoir (jeux libres
 « homebrew », copies de tes propres cartouches). Mets-les à la **racine** de la calculatrice avec un **nom court** :
 **8 caractères maximum, seulement des minuscules et des chiffres**, puis `.gb`, `.gbc` ou `.nes`. Par exemple
-`mariodx.gbc`, pas `Super Mario Bros. Deluxe (USA, Europe).gbc` : avec un nom long, Prizoop peut montrer le jeu
+`monjeu.gbc`, pas `Mon Super Jeu (USA, Europe).gbc` : avec un nom long, Prizoop peut montrer le jeu
 dans sa liste mais refuser de l'ouvrir. Casio Drop renomme tout seul ; sinon, F2 dans Dolphin. Pour copier tes
 propres cartouches, utilise un lecteur de cartouches USB (voir le [README](README.md#le-game-boy-avec-prizoop)).
 
@@ -101,8 +101,8 @@ le jeu dans sa liste (le jeu n'apparaît pas dans TOOLS lui-même). Mode d'emplo
 Par : Tim Williamson (licence MIT), [source](https://github.com/tswilliamson/prizoop) ; portage CG100 : xamero.
 **À corriger avant de l'installer** : la version officielle se fige en pleine partie dans presque tous les jeux.
 `python3 -I tools/prizoop-fix.py Prizoop.g3a Prizoop-corrige.g3a` la répare : voir [PRIZOOP.md](PRIZOOP.md), qui
-explique aussi ce qu'est un émulateur. Sur la 875 en 02.20 : **marche une fois corrigé** (essayé avec Zelda: Link's
-Awakening DX).
+explique aussi ce qu'est un émulateur. Sur la 875 en 02.20 : **marche une fois corrigé** (essayé avec un jeu
+Game Boy Color).
 
 ### NESizm — `NESizm.g3a` (235 Ko)
 Émulateur **NES** : il lit les jeux `.nes`, avec des noms courts. S'utilise comme Prizoop.

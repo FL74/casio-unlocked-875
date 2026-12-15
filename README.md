@@ -58,7 +58,7 @@ examen certains add-ins se lançaient encore (le verrouillage n'existe que depui
 fichiers officiels les plus récents.
 
 Le 15 décembre 2026, avec [Prizoop corrigé](PRIZOOP.md) :
-- ✔ Zelda: Link's Awakening DX, qui se figeait dans l'intro, ne se fige plus.
+- ✔ Un jeu Game Boy Color qui se figeait dans l'intro ne se fige plus.
 
 - ✗ **Pas testé** : Windows, toute autre 875 en 02.20.
 
@@ -204,8 +204,8 @@ ou `.gbc`), comme on met une cartouche dans la console.
 
    | ✔ Bon nom | ✘ Mauvais nom |
    |---|---|
-   | `mariodx.gbc` | `Super Mario Bros. Deluxe (USA, Europe).gbc` |
-   | `mk4.gbc` | `Mortal Kombat 4 (USA, Europe) (SGB Enhanced).gbc` |
+   | `monjeu.gbc` | `Mon Super Jeu (USA, Europe).gbc` |
+   | `jeu2.gbc` | `Mon Jeu 2 (Europe) (SGB Enhanced).gbc` |
    | `ucity.gbc` | `µCity v1.3.gbc` |
 
    Pour renommer : dans Dolphin, sélectionne le fichier et appuie sur **F2**. Casio Drop le fait tout seul.
@@ -218,8 +218,8 @@ ou `.gbc`), comme on met une cartouche dans la console.
 
 Pour quitter un jeu, appuie sur **HOME** : c'est là que la sauvegarde est enregistrée.
 
-Sans la correction, presque tous les jeux finissent par se figer. Avec elle, Zelda: Link's Awakening DX ne se fige
-plus sur la 875 en 02.20. Super Mario Bros. Deluxe, qui plantait après le premier tuyau, n'a pas encore été réessayé.
+Sans la correction, presque tous les jeux finissent par se figer. Avec elle, le jeu essayé sur la 875 en 02.20
+ne se fige plus ; les autres n'ont pas encore été essayés sur une vraie calculatrice.
 Si un jeu se fige ou s'affiche mal : RESET au dos, et ouvre une issue ici. NESizm (la NES) s'installe de la même façon, avec des jeux `.nes`.
 
 ## Installer les outils Linux
