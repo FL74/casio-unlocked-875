@@ -8,6 +8,7 @@
 # (16 Ko), avant qu'elle ne se déconnecte (elle part au bout d'environ 30 s si personne ne l'ouvre).
 set -u
 MNT=/mnt/casio
+cd / || exit 1   # lancée depuis le dossier de la calculatrice, cette commande l'occuperait elle-même
 
 calc_part() { # affiche /dev/sdX1 de la calculatrice et règle les petits transferts ; rien si absente
     for b in /sys/block/sd*; do
@@ -26,6 +27,113 @@ ouvrir() {
     command -v xdg-open >/dev/null && (setsid xdg-open "$MNT" >/dev/null 2>&1 &)
 }
 
+remonter() { # $1 = /dev/sdX1 : calculatrice détachée en lecture seule par « casio eject », mais pas débranchée
+    sudo mount -t vfat -o "ro,uid=$(id -u),gid=$(id -g),flush" "$1" "$MNT" 2>/dev/null || return 1
+    sudo mount -o remount,rw "$MNT" 2>/dev/null && return 0
+    sudo umount "$MNT" 2>/dev/null
+    return 1
+}
+
+occupants() { # une ligne par programme qui utilise la calculatrice : PID, « ecrit » ou « lit », un chemin
+    sudo bash -s "$MNT" <<'FIN' 2>/dev/null
+dev=$(stat -c %d "$1") || exit 0
+mm=$(mountpoint -d "$1"); mm=$(printf '%02x:%02x' "${mm%:*}" "${mm#*:}")
+{
+    # Comparer le numéro du disque (et pas le chemin) trouve aussi les programmes isolés (Flatpak, machine virtuelle).
+    timeout 10 find -L /proc/[0-9]*/{cwd,root,exe} -maxdepth 0 -printf '%D %p\n'
+    timeout 10 find -L /proc/[0-9]*/fd -mindepth 1 -maxdepth 1 -printf '%D %p\n'
+    grep -l " $mm " /proc/[0-9]*/maps | sed "s/^/$dev /"
+} | while read -r d lien; do
+    [ "$d" = "$dev" ] || continue
+    pid=${lien#/proc/}; pid=${pid%%/*}
+    mode=lit; chemin=$(readlink "$lien") || chemin=$1
+    case "$lien" in */fd/*)
+        case "$(awk '$1 == "flags:" {print $2}' "/proc/$pid/fdinfo/${lien##*/}")" in *[12]) mode=ecrit ;; esac ;;
+    esac
+    printf '%s\t%s\t%s\n' "$pid" "$mode" "$chemin"
+done | sort -t "$(printf '\t')" -k1,1n -k2,2 | awk -F '\t' '!vu[$1]++'
+FIN
+}
+
+nom() { # $1 = PID : le nom du programme, en clair
+    local n p
+    n=$(cat "/proc/$1/comm" 2>/dev/null) || { echo "un programme déjà fermé"; return; }
+    case "$n" in
+        dolphin) n="Dolphin" ;;
+        kioworker*|kioslave*) n="une copie de fichiers de Dolphin ($n)" ;;
+        bash|zsh|fish|sh) n="un terminal ($n) qui est dans ce dossier" ;;
+        *)  p=$(awk '$1 == "PPid:" {print $2}' "/proc/$1/status" 2>/dev/null)
+            p=$(cat "/proc/${p:-0}/comm" 2>/dev/null)
+            case "$p" in ""|systemd|init|bash|zsh|fish|sh|"$n") ;; *) n="$n (lancé par $p)" ;; esac ;;
+    esac
+    echo "$n, PID $1"
+}
+
+montrer() { # affiche la liste donnée par occupants
+    while IFS=$'\t' read -r pid mode chemin; do
+        [ -n "$pid" ] && echo "      - $(nom "$pid") : $chemin"
+    done <<< "$1"
+}
+
+demonte() { # démonte, même si elle a été montée plusieurs fois au même endroit ; $1 = nombre d'essais
+    local _
+    for _ in $(seq 1 "$1"); do
+        while mountpoint -q "$MNT" && sudo umount "$MNT" 2>/dev/null; do :; done
+        mountpoint -q "$MNT" || return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+detacher() { # plus personne n'écrit : tout est enregistré, puis elle est retirée même si un dossier reste ouvert
+    sync
+    sudo mount -o remount,ro "$MNT" 2>/dev/null || return 1
+    sync
+    while mountpoint -q "$MNT"; do sudo umount -l "$MNT" 2>/dev/null || return 1; done
+}
+
+ejecter() {
+    local liste ecrivent pids rep
+    sudo -v || return 1
+    sync
+    demonte 6 && return 0
+    liste=$(occupants)
+    if detacher; then
+        if [ -n "$liste" ]; then
+            echo ">>> Encore ouverte dans :"
+            montrer "$liste"
+            echo ">>> Aucun n'écrivait dessus : tout est enregistré, je l'ai retirée quand même."
+        fi
+        return 0
+    fi
+    liste=$(occupants)
+    ecrivent=$(awk -F '\t' '$2 == "ecrit"' <<< "$liste")
+    if [ -z "$ecrivent" ]; then
+        demonte 2 && return 0
+        echo ">>> NE DÉBRANCHE PAS : elle est encore utilisée."
+        if [ -n "$liste" ]; then montrer "$liste"; else echo "      Aucun programme trouvé : c'est le système qui la garde."; fi
+        echo ">>> Retape casio eject dans quelques secondes."
+        return 1
+    fi
+    echo ">>> NE DÉBRANCHE PAS : un programme est en train d'écrire dessus."
+    montrer "$ecrivent"
+    if [ -t 0 ]; then
+        echo ">>> Si c'est une copie en cours, réponds n et attends qu'elle finisse."
+        read -r -p ">>> Je ferme ce programme ? (ce qui n'est pas enregistré dedans sera perdu) [o/N] " rep
+        case "$rep" in o|O|oui|Oui|OUI)
+            pids=$(cut -f 1 <<< "$ecrivent")
+            # shellcheck disable=SC2086 # un PID par mot
+            sudo kill $pids 2>/dev/null
+            sleep 1
+            demonte 10 && return 0
+            detacher && return 0
+            echo ">>> Il ne veut pas se fermer. NE DÉBRANCHE PAS : ferme-le toi-même." ;;
+        esac
+    fi
+    echo ">>> Quand c'est fini, retape : casio eject"
+    return 1
+}
+
 monter() {
     if mountpoint -q "$MNT" && [ -n "$(ls -A "$MNT" 2>/dev/null)" ]; then
         echo ">>> La calculatrice est déjà montée dans $MNT."
@@ -40,7 +148,7 @@ monter() {
             # Linux l'a peut-être déjà montée ailleurs (Dolphin) : on la reprend ici.
             other=$(awk -v d="$p" '$1 == d {print $2}' /proc/mounts | head -1)
             [ -n "$other" ] && sudo umount "$other" 2>/dev/null
-            if sudo mount -t vfat -o "uid=$(id -u),gid=$(id -g),flush" "$p" "$MNT" 2>/dev/null; then
+            if sudo mount -t vfat -o "uid=$(id -u),gid=$(id -g),flush" "$p" "$MNT" 2>/dev/null || remonter "$p"; then
                 echo ">>> Montée dans $MNT ($(df -h --output=avail "$MNT" | tail -1 | tr -d ' ') libres)."
                 echo ">>> Avant de débrancher, tape : casio eject"
                 return 0
@@ -59,12 +167,7 @@ list|ls)
     monter && ls -la "$MNT" ;;
 eject|demonter|démonter|off)
     if ! mountpoint -q "$MNT"; then echo ">>> Rien n'est monté. Tu peux débrancher."; exit 0; fi
-    sync
-    for _ in $(seq 1 20); do sudo umount "$MNT" 2>/dev/null && break; sleep 0.5; done
-    if mountpoint -q "$MNT"; then
-        echo ">>> Encore utilisée par un programme : ferme la fenêtre Dolphin sur $MNT, puis retape : casio eject"
-        exit 1
-    fi
+    ejecter || exit 1
     echo ">>> Démontée. Tu peux débrancher la calculatrice." ;;
 aide|help|-h|--help)
     sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' ;;
